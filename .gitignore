@@ -34,3 +34,6 @@ tools/maze_sim/mazes/
 maze_sim.md
 tools/maze_sim/maze_prefs.json
 tools/maze_sim/maze_file/
+
+# PC build output of tools/plant_sim
+tools/plant_sim/build/
