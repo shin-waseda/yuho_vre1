@@ -24,7 +24,7 @@ yuho の機体を PC の上で走らせるシミュレータ(仮の名前: `plan
 
 # 第1部 最新の設定(書き換えてよい)
 
-最終更新: 2026-10-09(記録 6)
+最終更新: 2026-10-09(記録 7)
 
 ## 1.1 目的
 
@@ -108,7 +108,18 @@ yuho の機体を PC の上で走らせるシミュレータ(仮の名前: `plan
 
 ## 1.7 今の作り(実装)
 
-[記録 6]．置き場所は `tools/plant_sim`．ビルドは `sh tools/plant_sim/build.sh`(PC の gcc．出力は `tools/plant_sim/build/`，git に入れない)．
+[記録 6][記録 7]．置き場所は `tools/plant_sim`．ビルドは `sh tools/plant_sim/build.sh`(PC の gcc．出力は `tools/plant_sim/build/`，git に入れない)．
+
+**フォルダの分け方** [記録 7]:
+
+| フォルダ | ブランチ | 使い方 |
+|---|---|---|
+| `M:\User\STM32CubeIDE\workspace_1.19.0\yuho` | ファームウェアの作業のブランチ | CubeIDE のビルドと書き込み，ログ取り．開発日記(`development_log.md`)もここ |
+| `M:\User\Desktop\school\club\sim`(git worktree) | `feature/plant-sim` | シミュのコードと設計の記録．CubeIDE に取り込まない |
+
+**コンパイルするファームウェア** [記録 7]: `build.sh` が次の順に決める．1. 環境変数 `YUHO_FW`，2. `tools/plant_sim/fw_root.local` の1行目(git に入れない．この PC では `yuho` のフォルダ)，3. worktree 自身．既定は `yuho` の最新(コミット前の変更も含む)．ビルドと実行のとき，どのフォルダのどの版(ブランチ@コミット，`+dirty`)を使ったかを出す．
+
+- 今のシミュは，`yuho` のコミット前の `params.h`(`SLALOM_SLIP_K`，`SLALOM_SLIP_C_S`)に頼っている．worktree 自身ではビルドできない [記録 7]．
 
 | ファイル | 役割 |
 |---|---|
@@ -500,3 +511,50 @@ A を選んだ理由(Claude の推薦をユーザーが採った．ユーザー�
 - 迷路と壁センサのモデル(案5，案7)．案6 のログ(区画の真ん中で回る)が取れたら，センサの式の形を決める．
 - SD の代わりにログのファイルを書く(案9)．`+yc.load_log` で読めれば，実機のログと同じ道具で比べられる．
 - `SearchRun_Run` などを走らせるシナリオ(案3)．
+
+## 記録 7(2026-10-09): シミュを worktree に分け，ファームウェアは CubeIDE のフォルダの最新を使う
+
+### きっかけ
+
+ユーザー:「この sim 作りは worktree で別のフォルダを作るのが安全だと言われた」．
+
+### その時の状態(問題)
+
+- `yuho/` のフォルダ1つが，2つの役をしていた．
+  - コミットしていないファームウェアの変更(十数ファイル)．中身は `feature/slalom-speed-model` の作業．
+  - シミュのファイル(コミットしていない)．`feature/plant-sim` の作業．
+- フォルダのブランチは `feature/plant-sim` になっていた(記録 1 でブランチを作ったとき，コミットしていない変更がそのまま付いてきたため)．
+- 起きうること: CubeIDE で書き込むファームウェアがどのブランチのものか分かりにくい．コミットのときにファームウェアの変更がシミュのブランチに混ざる．シミュの作業でブランチを切り替えると CubeIDE の見るファイルが変わる．
+- Claude は worktree に分けることに賛成した．
+
+### ユーザーの要望
+
+> M:\User\Desktop\school\club ここに新たに sim フォルダを作ってそこを使って．でも，新しいファームウェアの変更を参照したい．これは共存できる？できるのなら，git を整理して．
+
+### 共存のさせ方
+
+- worktree は，同じリポジトリの別のブランチを別のフォルダに出す仕組み．シミュのコードは worktree に置く．
+- ただし，worktree の中のファームウェアは `feature/plant-sim` にコミットされたものなので，`yuho/` の新しい変更(コミット前のものを含む)は入らない．
+- そこで，**シミュのコードの場所と，コンパイルするファームウェアの場所を分けた**．`build.sh` がファームウェアの場所を選ぶ(環境変数 `YUHO_FW` → `fw_root.local` → worktree 自身)．この PC では `fw_root.local` に `yuho` のフォルダを書いた．
+- 比べた別の方法: ファームウェアの変更をコミットして，シミュのブランチに取り込む(merge / rebase)．こちらは「コミットしたものだけ」になり，調整の途中の値を試せない．ユーザーの「新しいファームウェアの変更を参照したい」に合わないので，既定にはしなかった．worktree 自身を選べば，この形でも使える．
+- 気をつけること: コミット前の変更を使うので，同じシミュでもいつビルドしたかで結果が変わりうる．そのため，ビルドと実行のときに，使ったファームウェアのフォルダと版(ブランチ@コミット，コミット前の変更があれば `+dirty`)を出すようにした．
+
+### git の整理(行ったこと)
+
+1. `feature/plant-sim` にシミュのファイルだけをコミットした(9ff1b9e: `tools/plant_sim/`，`docs/plant_sim_design.md`，`docs/plant_sim_input.md`，`.gitignore`)．ファームウェアの変更と `.settings/`，`Debug/yuho.bin` は入れなかった．
+2. `development_log.md`(開発日記)はコミットに入れず，`yuho/` に残した．日記はファームウェアの作業のフォルダで書き続けるため．以後，シミュの作業の日記も `yuho/development_log.md` に書く．
+3. `yuho/tools/plant_sim/build/`(Claude がビルドした出力)を消した．ブランチを戻すと git の無視の設定もなくなり，作業の跡として残るため．
+4. `yuho/` を `feature/slalom-speed-model` に戻した．コミットしていないファームウェアの変更は，そのまま付いてきた(ぶつかりなし)．
+5. `git worktree add M:/User/Desktop/school/club/sim feature/plant-sim` で worktree を作った．
+6. worktree で `build.sh` を直し，`fw_root.local` を作り，`.gitignore` に足した．
+- `base_plate.DXF` は git に入れていない(`yuho/` に置いたまま．入れるかはユーザーが決める)．
+- `club` のフォルダには `sim.exe` と `sim.c`(前からあるもの)がある．Git Bash は `sim` を `sim.exe` とも読むので，`ls sim` のような操作が紛らわしい．フォルダの `sim` とは別のもの．
+
+### 確かめたこと
+
+- `yuho` の最新(`feature/slalom-speed-model@7bbe3ea+dirty`)でビルドし，記録 6 と同じ直進(540.01mm で停止)になった．
+- worktree 自身(`feature/plant-sim@9ff1b9e`)でビルドすると，`SLALOM_SLIP_K` と `SLALOM_SLIP_C_S` がないというエラーになった．この2つは `yuho/` のコミット前の `params.h` で足されたもの．**今のシミュは，コミット前のファームウェアの変更に頼っている**．ファームウェアの変更が `feature/slalom-speed-model` にコミットされ，それを `feature/plant-sim` に取り込むまで，worktree 自身ではビルドできない．
+
+### 第1部の変更
+
+- 1.7 に，フォルダの分け方，コンパイルするファームウェアの決め方，コミット前の `params.h` に頼っていることを足した．

@@ -37,3 +37,4 @@ tools/maze_sim/maze_file/
 
 # PC build output of tools/plant_sim
 tools/plant_sim/build/
+tools/plant_sim/fw_root.local

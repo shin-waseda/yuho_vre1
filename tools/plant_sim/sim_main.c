@@ -4,7 +4,7 @@
 //   plant_sim straight [--dist 540] [--vmax 500] [--vend 0] [--acc 2000] [--out truth.csv] [--poll-us 10]
 //                      [--set 名前=値 ...]
 //
-// --set で本当の機体の値(PlantParams)を変えられる。名前は下の kParamNames を参照。
+// --set で本当の機体の値(PlantParams)を変えられる。名前は下の SetParam の names を参照。
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -19,6 +19,10 @@
 #include "sim_hw.h"
 
 #define RAD_TO_DEG (180.0 / 3.14159265358979)
+
+#ifndef SIM_FW_DESC
+#define SIM_FW_DESC "unknown" // build.sh がコンパイルしたファームウェアの場所と版を入れる
+#endif
 
 static FILE *s_out = NULL;
 static uint32_t s_time_limit_ms = 60000;
@@ -143,6 +147,7 @@ int main(int argc, char **argv) {
     SimClock_SetPlantStep(SimHw_PlantTick);
     SimClock_SetAfterTick(AfterTick);
 
+    fprintf(stderr, "firmware: %s\n", SIM_FW_DESC);
     int r = SimClock_Run(ScenarioStraight);
 
     if (s_out != NULL) fclose(s_out);
