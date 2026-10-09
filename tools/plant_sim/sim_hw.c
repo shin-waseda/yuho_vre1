@@ -12,12 +12,16 @@
 #include "interface/led.h"
 #include "interface/uart.h"
 #include "interface/flash.h"
-#include "interface/sdcard.h"
 #include "interface/fault_diag.h"
 #include "sim_clock.h"
+#include "sensor_model.h"
+#include "sim_operator.h"
 
 PlantState g_plant;
 PlantParams g_plant_params;
+
+static ContactKind s_contact = CONTACT_NONE;
+static uint32_t s_crash_count = 0;
 
 // ---- 壁センサーと電池(interface/sensor.c の代わり) ----
 volatile uint16_t ad_r, ad_fr, ad_fl, ad_l, vabt;
@@ -32,11 +36,15 @@ static uint16_t BatteryRaw(void) {
 }
 
 void Sensor_ReadAll(void) {
-    // 壁センサーのモデルはまだない(迷路を入れるときに作る)。手かざしだけ FL に出す。
-    ad_l = 0;
-    ad_r = 0;
-    ad_fr = 0;
-    ad_fl = s_hand ? (uint16_t)(SENSOR_START_THRESHOLD + 200) : 0;
+    // 壁センサー(sensor_model.c。光線で壁までの距離を求める)。手かざしは FL を大きくする。
+    uint16_t v[SENSOR_COUNT];
+    SensorModel_Read(&g_plant, v);
+    ad_l = v[SENSOR_L];
+    ad_fl = v[SENSOR_FL];
+    ad_fr = v[SENSOR_FR];
+    ad_r = v[SENSOR_R];
+    bool hand = s_hand || Operator_Hand();
+    if (hand && ad_fl < SENSOR_START_THRESHOLD + 200) ad_fl = (uint16_t)(SENSOR_START_THRESHOLD + 200);
     vabt = BatteryRaw();
 }
 
@@ -91,7 +99,14 @@ void SimHw_PlantTick(void) {
     g_plant.volt[0] = (float)s_pwm_l / (float)PWM_MAX * g_plant_params.vbat_v;
     g_plant.volt[1] = (float)s_pwm_r / (float)PWM_MAX * g_plant_params.vbat_v;
     Plant_Step(&g_plant, &g_plant_params, CONTROL_DT_S);
+    // 壁にめり込んだら押し戻す(車輪はそのまま回るので、押し当てている間は空回りする)
+    ContactKind k = World_ResolveContact(&g_plant);
+    s_contact = k;
+    if (k == CONTACT_OTHER) s_crash_count++;
 }
+
+ContactKind SimHw_LastContact(void) { return s_contact; }
+uint32_t SimHw_CrashCount(void) { return s_crash_count; }
 
 // ---- エンコーダー(interface/encoder.c の代わり) ----
 // 車輪が回った距離 → パルス(4逓倍込み)。カウンタは 16bit で折り返す。向きは ENCODER_*_SIGN の逆にかける
@@ -100,6 +115,7 @@ static uint16_t CounterOf(int i) {
     double pulses_per_mm = ENCODER_PULSES_PER_REV / (3.14159265358979 * g_plant_params.wheel_diameter_mm);
     double sign = (i == 0) ? ENCODER_L_SIGN : ENCODER_R_SIGN;
     double c = floor(g_plant.wheel_dist_mm[i] * pulses_per_mm * sign);
+    if (i == 1) c += Operator_WheelPulses(); // 人が右の車輪を手で回した分(モード・値を選ぶとき)
     return (uint16_t)(int64_t)c; // 下位 16bit(2 の補数で折り返す)
 }
 
@@ -179,7 +195,10 @@ GyroOffset ICM_GetOffset(void) {
 static bool s_button = false;
 static uint8_t s_led_direct = 0;
 
-bool Button_IsPressed(void) { return s_button; }
+bool Button_IsPressed(void) {
+    Operator_NoteButtonPoll(); // UI で待っているかを「人」が見る
+    return s_button || Operator_Button();
+}
 void SimHw_SetButton(bool pressed) { s_button = pressed; }
 
 void LED_SetShiftPattern(uint16_t pattern) { (void)pattern; }
@@ -191,34 +210,9 @@ void UART_WriteBytes(const uint8_t *data, uint32_t len) {
     (void)len;
 }
 
-// ---- フラッシュ・SD・故障の診断(今は使えないものとして返す。SD は記録 2 の案9で PC のファイルに替える) ----
+// ---- フラッシュ・故障の診断(使えないものとして返す。SD は sim_sd.c) ----
 bool Flash_WriteUserData(const void *data, uint32_t len) { (void)data; (void)len; return false; }
 bool Flash_ReadUserData(void *data, uint32_t len) { (void)data; (void)len; return false; }
-
-bool SDCard_Mount(void) { return false; }
-bool SDCard_IsMounted(void) { return false; }
-bool SDCard_OpenNewSequential(const char *dir, const char *prefix, const char *ext, char *path_out, uint32_t path_len) {
-    (void)dir; (void)prefix; (void)ext; (void)path_out; (void)path_len;
-    return false;
-}
-bool SDCard_Write(const void *data, uint32_t len) { (void)data; (void)len; return false; }
-bool SDCard_OpenRead(const char *path, uint32_t *size_out) { (void)path; (void)size_out; return false; }
-bool SDCard_Read(void *buf, uint32_t len, uint32_t *got_out) { (void)buf; (void)len; (void)got_out; return false; }
-bool SDCard_Sync(void) { return false; }
-bool SDCard_StreamOpen(const char *dir, const char *prefix, const char *ext, uint32_t reserve, char *path_out, uint32_t path_len) {
-    (void)dir; (void)prefix; (void)ext; (void)reserve; (void)path_out; (void)path_len;
-    return false;
-}
-bool SDCard_StreamWrite(uint32_t offset, const void *data, uint32_t len) { (void)offset; (void)data; (void)len; return false; }
-int SDCard_StreamPoll(void) { return -1; }
-bool SDCard_StreamClose(uint32_t final_size) { (void)final_size; return false; }
-bool SDCard_Close(void) { return false; }
-int SDCard_ListCsv(const char *base, int skip, char (*paths)[SDCARD_PATH_MAX], int max) {
-    (void)base; (void)skip; (void)paths; (void)max;
-    return 0;
-}
-int SDCard_ListUnsent(char (*paths)[SDCARD_PATH_MAX], int max) { (void)paths; (void)max; return 0; }
-bool SDCard_MoveToSent(const char *path) { (void)path; return false; }
 
 static FaultDiagInfo s_fault = { 0 };
 void FaultDiag_ReadAtBoot(void) {}

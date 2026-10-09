@@ -7,6 +7,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "plant.h"
+#include "world.h"
 
 extern PlantState g_plant;
 extern PlantParams g_plant_params;
@@ -22,6 +23,8 @@ void SimHw_SetHand(bool on);     // 手かざし(FL のセンサーを大きく�
 int16_t SimHw_GetPwmL(void);
 int16_t SimHw_GetPwmR(void);
 bool SimHw_MotorEnabled(void);
+ContactKind SimHw_LastContact(void);   // 直前の 1ms の接触
+uint32_t SimHw_CrashCount(void);       // 後ろ以外が壁に当たった ms の数
 uint8_t SimHw_GetLedDirect(void);
 
 #endif

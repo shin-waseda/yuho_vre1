@@ -39,7 +39,7 @@ APP=$(ls "$FW"/Core/Src/app/*.c | grep -v '/test_mode\.c$')
 LOGIC=$(ls "$FW"/Core/Src/logic/*.c "$FW"/Core/Src/logic/*/*.c)
 # interface/ は battery.c だけ実機のものを使う(HAL に触らない)
 IFACE="$FW/Core/Src/interface/battery.c"
-SIM="sim_main.c sim_clock.c sim_hw.c plant.c"
+SIM="sim_main.c sim_clock.c sim_hw.c sim_sd.c sim_operator.c plant.c world.c sensor_model.c ../maze_sim/sim_core.c"
 
 # sim_inc を先に置いて、ファームウェアの "main.h" をシミュ用のものにする
 CFLAGS="-std=gnu11 -Wall -Wextra -O2 -Isim_inc -I. -I$FW/Core/Inc"
