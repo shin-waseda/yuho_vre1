@@ -20,14 +20,16 @@ const WallMap *World_Truth(void);
 // 当たれば true。*dist に距離、*cos_inc に面の法線と光線のなす角の cos(正面から当たると 1)。
 bool World_Raycast(double ox, double oy, double dir, double max_mm, double *dist, double *cos_inc);
 
-// 機体と壁・柱の接触(記録 10)。機体の外形が壁にめり込んでいたら外へ押し戻す。
+// 機体と壁・柱の接触(記録 10、記録 22)。機体の外形が壁にめり込んでいたら外へ押し戻す。
 // 後ろの面だけが当たっているとき(尻当て)は、壁にそろう向きへ少し回す。
+// それ以外の面(横・前の角)が当たったときは、当たった点が壁に食い込む向きの速さを、機体の回転への力積で止める
+// (跳ね返り p->contact_e、壁に沿ってこする摩擦 p->contact_mu。機体の回転の慣性は Plant_YawRadius2)。
 typedef enum {
     CONTACT_NONE = 0,
     CONTACT_REAR,   // 後ろの面(尻当て。走りの一部)
     CONTACT_OTHER,  // それ以外(衝突)
 } ContactKind;
-ContactKind World_ResolveContact(PlantState *s);
+ContactKind World_ResolveContact(PlantState *s, const PlantParams *p);
 
 // 機体の外形(機体の座標。x 前、y 左)。表示用。
 int World_RobotOutline(const double (**pts)[2]);

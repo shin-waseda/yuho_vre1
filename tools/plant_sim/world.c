@@ -213,7 +213,69 @@ static bool Overlap(const double (*poly)[2], int n, const Box *b, double *px, do
     return true;
 }
 
-ContactKind World_ResolveContact(PlantState *s) {
+// 点が凸の多角形(反時計回り)の中にあるか
+static bool InsidePoly(const double (*poly)[2], int n, double x, double y) {
+    for (int i = 0; i < n; i++) {
+        int j = (i + 1) % n;
+        double cr = (poly[j][0] - poly[i][0]) * (y - poly[i][1]) - (poly[j][1] - poly[i][1]) * (x - poly[i][0]);
+        if (cr < 0.0) return false;
+    }
+    return true;
+}
+
+// 当たった点: 機体の頂点で四角に入っているもの、四角の角で機体に入っているもののうち、押し戻す向き (nx, ny) に一番深いもの。
+// どちらもなければ(辺どうし)、機体の頂点のうち押し戻す向きに一番後ろのもの
+static void ContactPoint(const double (*poly)[2], int n, const Box *b, double nx, double ny, double *cx, double *cy) {
+    double best = -1e30;
+    bool found = false;
+    double box[4][2] = { { b->x0, b->y0 }, { b->x1, b->y0 }, { b->x1, b->y1 }, { b->x0, b->y1 } };
+    double bmax = -1e30, pmin = 1e30;
+    for (int i = 0; i < 4; i++) bmax = fmax(bmax, box[i][0] * nx + box[i][1] * ny);
+    for (int i = 0; i < n; i++) pmin = fmin(pmin, poly[i][0] * nx + poly[i][1] * ny);
+    for (int i = 0; i < n; i++) {
+        if (poly[i][0] < b->x0 || poly[i][0] > b->x1 || poly[i][1] < b->y0 || poly[i][1] > b->y1) continue;
+        double depth = bmax - (poly[i][0] * nx + poly[i][1] * ny);
+        if (depth > best) { best = depth; *cx = poly[i][0]; *cy = poly[i][1]; found = true; }
+    }
+    for (int i = 0; i < 4; i++) {
+        if (!InsidePoly(poly, n, box[i][0], box[i][1])) continue;
+        double depth = (box[i][0] * nx + box[i][1] * ny) - pmin;
+        if (depth > best) { best = depth; *cx = box[i][0]; *cy = box[i][1]; found = true; }
+    }
+    if (found) return;
+    for (int i = 0; i < n; i++) {
+        double v = poly[i][0] * nx + poly[i][1] * ny;
+        if (v <= pmin + 1e-9) { *cx = poly[i][0]; *cy = poly[i][1]; return; }
+    }
+}
+
+// 横・前の面の当たり: 当たった点 (px, py) が壁に食い込む向き(−n)の速さを、機体の回転への力積で止める(記録 22)。
+// 並進の速さは車輪で決まるので変えない(押し戻しは位置で行う)。並進の重さを 1 とした力積で考える
+static void ContactImpulse(PlantState *s, const PlantParams *p, double px, double py, double nx, double ny) {
+    double rx = px - s->x_mm, ry = py - s->y_mm;
+    double dir = s->theta_rad - s->beta_rad;
+    double w = s->omega_rad_s;
+    double vx = s->v_mm_s * cos(dir) - w * ry, vy = s->v_mm_s * sin(dir) + w * rx; // 当たった点の速さ
+    double vn = vx * nx + vy * ny;
+    if (vn >= 0.0) return; // 離れていく向き
+    double rho2 = Plant_YawRadius2(p);
+    double rn = rx * ny - ry * nx; // r × n
+    double jn = -(1.0 + p->contact_e) * vn / (1.0 + rn * rn / rho2);
+    double dw = jn * rn / rho2;
+    // 壁に沿ってこする摩擦(当たった点の横すべりを止める向き。法線の力積の μ 倍まで)
+    if (p->contact_mu > 0.0f) {
+        double tx = -ny, ty = nx;
+        double vt = vx * tx + vy * ty;
+        double rt = rx * ty - ry * tx; // r × t
+        double jt_stop = -vt / (1.0 + rt * rt / rho2);
+        double jt_max = p->contact_mu * jn;
+        double jt = (jt_stop > jt_max) ? jt_max : ((jt_stop < -jt_max) ? -jt_max : jt_stop);
+        dw += jt * rt / rho2;
+    }
+    Plant_AddYawRate(s, p, dw);
+}
+
+ContactKind World_ResolveContact(PlantState *s, const PlantParams *p) {
     BuildOutline();
     ContactKind kind = CONTACT_NONE;
     for (int iter = 0; iter < 4; iter++) {
@@ -250,6 +312,11 @@ ContactKind World_ResolveContact(PlantState *s) {
                 s->theta_rad += err;
             } else {
                 kind = CONTACT_OTHER;
+                if (iter == 0) { // 1ms に1回(押し戻しのくり返しでは足さない)
+                    double len = fmax(hypot(px, py), 1e-9), cx = s->x_mm, cy = s->y_mm;
+                    ContactPoint((const double (*)[2])poly, s_outline_n, &boxes[k], px / len, py / len, &cx, &cy);
+                    ContactImpulse(s, p, cx, cy, px / len, py / len);
+                }
             }
             s->x_mm += px;
             s->y_mm += py;

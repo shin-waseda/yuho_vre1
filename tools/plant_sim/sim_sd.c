@@ -46,11 +46,16 @@ static int MakeDir(const char *path) {
 #endif
 }
 
-// a/b/c のように途中も作る
+// a/b/c のように途中も作る。ドライブ名(C:)と先頭の区切りは作らない(Windows では mkdir("C:") が EEXIST 以外で
+// 失敗するので、C:/... や M:\... の絶対パスを渡すと「SD カードなし」になっていた。2026-10-10)
 static bool EnsurePcDir(const char *pc_dir) {
     char buf[PC_PATH_MAX];
     snprintf(buf, sizeof(buf), "%s", pc_dir);
-    for (char *p = buf + 1; *p != '\0'; p++) {
+    char *start = buf;
+    if (((start[0] >= 'A' && start[0] <= 'Z') || (start[0] >= 'a' && start[0] <= 'z')) && start[1] == ':') start += 2;
+    while (*start == '/' || *start == '\\') start++;
+    if (*start == '\0') return true; // ドライブやルートそのもの
+    for (char *p = start + 1; *p != '\0'; p++) {
         if (*p == '/' || *p == '\\') {
             char c = *p;
             *p = '\0';

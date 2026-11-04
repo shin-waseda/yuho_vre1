@@ -32,6 +32,7 @@ static uint32_t s_last_poll = 0;
 static uint32_t s_poll_since = 0;
 static bool s_polled = false;
 static uint32_t s_released_at = 0; // 最後にボタンを離した時刻
+static uint32_t s_done_at = 0;     // 最後の操作を終えた時刻
 
 // 1段を回す時間と、段の間の休み[ms]
 #define TURN_STEP_MS   100u
@@ -78,6 +79,10 @@ bool Operator_SetScript(const char *script) {
 
 bool Operator_Done(void) {
     return s_op_index >= s_op_count;
+}
+
+uint32_t Operator_DoneAtMs(void) {
+    return s_done_at;
 }
 
 void Operator_NoteButtonPoll(void) {
@@ -160,5 +165,6 @@ void Operator_Tick(void) {
         fprintf(stderr, "operator: %u ms  %s %d\n", (unsigned)now, kNames[op->kind], (int)op->arg);
         s_op_index++;
         s_started = false;
+        s_done_at = now;
     }
 }

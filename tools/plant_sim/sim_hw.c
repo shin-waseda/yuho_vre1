@@ -1,7 +1,9 @@
 #include "sim_hw.h"
 
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include "main.h"
 #include "params.h"
 #include "interface/encoder.h"
@@ -100,7 +102,7 @@ void SimHw_PlantTick(void) {
     g_plant.volt[1] = (float)s_pwm_r / (float)PWM_MAX * g_plant_params.vbat_v;
     Plant_Step(&g_plant, &g_plant_params, CONTROL_DT_S);
     // 壁にめり込んだら押し戻す(車輪はそのまま回るので、押し当てている間は空回りする)
-    ContactKind k = World_ResolveContact(&g_plant);
+    ContactKind k = World_ResolveContact(&g_plant, &g_plant_params);
     s_contact = k;
     if (k == CONTACT_OTHER) s_crash_count++;
 }
@@ -210,9 +212,69 @@ void UART_WriteBytes(const uint8_t *data, uint32_t len) {
     (void)len;
 }
 
-// ---- フラッシュ・故障の診断(使えないものとして返す。SD は sim_sd.c) ----
-bool Flash_WriteUserData(const void *data, uint32_t len) { (void)data; (void)len; return false; }
-bool Flash_ReadUserData(void *data, uint32_t len) { (void)data; (void)len; return false; }
+// ---- フラッシュ(interface/flash.c の代わり。記録 18) ----
+// 実機と同じく、見出し(印 "YMAP"、長さ、各バイトの合計)の後にデータを置く。
+// SimHw_SetFlashFile でファイルを決めると、そこに書いて読む(走らせ終えても残るので、探索 → 別の実行で最短走行ができる)。
+// 決めなければ、その実行の間だけのメモリ。
+#define SIM_FLASH_SIZE  (128u * 1024u)   // 実機のユーザー用セクタ(セクタ 11)の大きさ
+#define SIM_FLASH_MAGIC 0x50414D59u      // "YMAP"
+static uint8_t s_flash[SIM_FLASH_SIZE];
+static bool s_flash_loaded = false;
+static const char *s_flash_file = NULL;
+
+void SimHw_SetFlashFile(const char *path) {
+    s_flash_file = path;
+    s_flash_loaded = false;
+}
+
+static void FlashLoad(void) {
+    if (s_flash_loaded) return;
+    memset(s_flash, 0xFF, sizeof(s_flash)); // 消したフラッシュは 0xFF
+    if (s_flash_file != NULL) {
+        FILE *f = fopen(s_flash_file, "rb");
+        if (f != NULL) {
+            size_t n = fread(s_flash, 1, sizeof(s_flash), f);
+            (void)n;
+            fclose(f);
+        }
+    }
+    s_flash_loaded = true;
+}
+
+static uint32_t FlashSum(const uint8_t *p, uint32_t len) {
+    uint32_t s = 0;
+    for (uint32_t i = 0; i < len; i++) s += p[i];
+    return s;
+}
+
+bool Flash_WriteUserData(const void *data, uint32_t len) {
+    if (len + 16u > SIM_FLASH_SIZE) return false;
+    FlashLoad();
+    uint32_t h[4] = { SIM_FLASH_MAGIC, len, FlashSum((const uint8_t *)data, len), 0xFFFFFFFFu };
+    memset(s_flash, 0xFF, sizeof(s_flash)); // セクタを消す
+    memcpy(s_flash, h, sizeof(h));
+    memcpy(s_flash + sizeof(h), data, len);
+    if (s_flash_file != NULL) {
+        FILE *f = fopen(s_flash_file, "wb");
+        if (f == NULL) return false;
+        bool ok = fwrite(s_flash, 1, sizeof(h) + len, f) == sizeof(h) + len;
+        fclose(f);
+        return ok;
+    }
+    return true;
+}
+
+bool Flash_ReadUserData(void *data, uint32_t len) {
+    FlashLoad();
+    uint32_t h[4];
+    memcpy(h, s_flash, sizeof(h));
+    if (h[0] != SIM_FLASH_MAGIC || h[1] != len) return false;
+    if (FlashSum(s_flash + sizeof(h), len) != h[2]) return false;
+    memcpy(data, s_flash + sizeof(h), len);
+    return true;
+}
+
+// ---- 故障の診断(使えないものとして返す。SD は sim_sd.c) ----
 
 static FaultDiagInfo s_fault = { 0 };
 void FaultDiag_ReadAtBoot(void) {}

@@ -35,14 +35,21 @@ echo "firmware: $FW_ABS ($FW_REV)"
 mkdir -p build
 
 # app/test_mode.c は TIM のレジスタを直接読むので除く(TestMode_Run は sim_hw.c に置いた)
-APP=$(ls "$FW"/Core/Src/app/*.c | grep -v '/test_mode\.c$')
+# app/mode_ui.c は下で別にコンパイルする
+APP=$(ls "$FW"/Core/Src/app/*.c | grep -v '/test_mode\.c$' | grep -v '/mode_ui\.c$')
 LOGIC=$(ls "$FW"/Core/Src/logic/*.c "$FW"/Core/Src/logic/*/*.c)
 # interface/ は battery.c だけ実機のものを使う(HAL に触らない)
 IFACE="$FW/Core/Src/interface/battery.c"
-SIM="sim_main.c sim_clock.c sim_hw.c sim_sd.c sim_operator.c plant.c world.c sensor_model.c ../maze_sim/sim_core.c"
+SIM="sim_main.c sim_clock.c sim_hw.c sim_sd.c sim_operator.c sim_ui_hook.c plant.c world.c sensor_model.c ../maze_sim/sim_core.c"
 
 # sim_inc を先に置いて、ファームウェアの "main.h" をシミュ用のものにする
 CFLAGS="-std=gnu11 -Wall -Wextra -O2 -Isim_inc -I. -I$FW/Core/Inc"
 
-gcc $CFLAGS -DSIM_FW_DESC="\"$FW_ABS ($FW_REV)\"" -o build/plant_sim $SIM $APP $LOGIC $IFACE -lm
+# mode_ui.c の値を選ぶ関数と手かざしの待ちを *_fw の名前にする。ほかのファイルからの呼び出しは sim_ui_hook.c が受け、
+# 何を聞いているかを覚えてから本物を呼ぶ(GUI の下見のため。ファームウェアのソースは変えない。記録 17)
+RENAME="-DModeUI_SelectValue=ModeUI_SelectValue_fw -DModeUI_SelectValueFrom=ModeUI_SelectValueFrom_fw"
+RENAME="$RENAME -DModeUI_WaitHandStartOrClick=ModeUI_WaitHandStartOrClick_fw -DModeUI_WaitHandStart=ModeUI_WaitHandStart_fw"
+gcc $CFLAGS $RENAME -c -o build/mode_ui.o "$FW/Core/Src/app/mode_ui.c"
+
+gcc $CFLAGS -DSIM_FW_DESC="\"$FW_ABS ($FW_REV)\"" -o build/plant_sim $SIM $APP $LOGIC $IFACE build/mode_ui.o -lm
 echo "built tools/plant_sim/build/plant_sim"

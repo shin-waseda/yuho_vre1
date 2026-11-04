@@ -8,7 +8,8 @@
 //     d: 壁・柱の面までの距離[mm]、φ: 面の法線と光線のなす角
 //     b: 壁が見えないときの値
 //
-// 係数は logs/search/spin_0001.bin(17 区画で左右に 360° ずつ回ったログ)に合わせた(記録 13)。
+// 係数は、最初は logs/search/spin_0001.bin(17 区画で左右に 360° ずつ回ったログ)に合わせた(記録 13)。
+// 2026-10-10 16:46 以降に FR の見え方が変わったので、その後の探索のログで b, k, λ を合わせ直した(記録 21)。
 // 光線1本なので、光の広がり(柱の横・壁の切れ目)は入っていない。
 
 #include <stdint.h>
@@ -28,6 +29,8 @@ typedef struct {
 } SensorParams;
 
 extern SensorParams g_sensor_params[SENSOR_COUNT];
+// 最後に SensorModel_Read したときの光線の長さ[mm](当たらなければ max_mm)。表示用
+extern double g_sensor_ray_mm[SENSOR_COUNT];
 
 // 既定の値を入れる。seed は雑音の乱数の種
 void SensorModel_Init(uint32_t seed);

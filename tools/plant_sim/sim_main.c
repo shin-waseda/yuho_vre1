@@ -9,6 +9,7 @@
 // --maze で迷路のファイル(maze_sim と同じ classic 形式)を読む。なければ外周の壁だけ。
 // 機体はスタートの区画の真ん中に北向きで置く(--start-dx/--start-dy[mm]、--start-deg でずらせる)。
 // 後ろ以外が壁に当たったら止める(--no-crash-stop で止めない)。
+// --flash でフラッシュ(探索の地図)をファイルに置く。探索の後、別の実行で最短走行を走らせられる。
 //
 //   plant_sim straight [--dist 540] [--vmax 500] [--vend 0] [--acc 2000] [--out truth.csv] [--poll-us 10]
 //                      [--sd-dir dir] [--sd-write-ms 16] [--log-dec 5] [--maze file] [--seed 1]
@@ -17,6 +18,7 @@
 //
 // --set で本当の機体の値(PlantParams)を変えられる。名前は下の SetParam の names を参照。
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -38,6 +40,7 @@
 #include "world.h"
 #include "sensor_model.h"
 #include "sim_operator.h"
+#include "sim_ui_hook.h"
 #include "../maze_sim/sim_core.h"
 
 #define RAD_TO_DEG (180.0 / 3.14159265358979)
@@ -47,6 +50,7 @@
 #endif
 
 static FILE *s_out = NULL;
+static uint32_t s_out_every = 1; // 本当の状態を何 ms ごとに書くか(--out-every)
 static uint32_t s_time_limit_ms = 60000;
 static bool s_crash_stop = true;
 
@@ -55,33 +59,42 @@ static uint32_t s_motor_off_since = 0;
 static bool s_ran_after_script = false;
 
 // 終わった理由(SimClock_Stop の reason)
-enum { STOP_TIME_LIMIT = 3, STOP_CRASH = 4, STOP_SCRIPT_DONE = 5 };
+enum { STOP_TIME_LIMIT = 3, STOP_CRASH = 4, STOP_SCRIPT_DONE = 5, STOP_PROBE = 6 };
+
+// 下見(--probe): 手順を全部やった後、ファームウェアが UI で待ち始めたら、何を待っているかを出して止まる(記録 17)
+static bool s_probe = false;
 
 // ---- 本当の状態の記録(1ms ごと) ----
 static void WriteHeader(void) {
     if (s_out == NULL) return;
     fprintf(s_out, "t_ms,x_mm,y_mm,theta_deg,beta_deg,v_wheel_l,v_wheel_r,v_mm_s,omega_dps,"
                    "volt_l,volt_r,pwm_l,pwm_r,driving,target_mm_s,target_omega_dps,"
-                   "fw_vl,fw_vr,fw_angle_deg,fw_dist_mm,ad_l,ad_fl,ad_fr,ad_r,contact\n");
+                   "fw_vl,fw_vr,fw_angle_deg,fw_dist_mm,ad_l,ad_fl,ad_fr,ad_r,contact,"
+                   "ray_l,ray_fl,ray_fr,ray_r\n");
 }
 
 static void AfterTick(void) {
     uint32_t now = SimClock_NowMs();
-    if (s_out != NULL) {
+    if (s_out != NULL && now % s_out_every == 0u) {
         const ControlDebug *d = App_GetControlDebug();
         fprintf(s_out, "%u,%.4f,%.4f,%.5f,%.5f,%.3f,%.3f,%.3f,%.4f,%.4f,%.4f,%d,%d,%d,%.3f,%.3f,%.3f,%.3f,%.5f,%.4f,"
-                       "%u,%u,%u,%u,%d\n",
+                       "%u,%u,%u,%u,%d,%.1f,%.1f,%.1f,%.1f\n",
                 now, g_plant.x_mm, g_plant.y_mm, g_plant.theta_rad * RAD_TO_DEG, g_plant.beta_rad * RAD_TO_DEG,
                 g_plant.v_wheel[0], g_plant.v_wheel[1], g_plant.v_mm_s, g_plant.omega_rad_s * RAD_TO_DEG,
                 g_plant.driving ? g_plant.volt[0] : 0.0f, g_plant.driving ? g_plant.volt[1] : 0.0f,
                 SimHw_GetPwmL(), SimHw_GetPwmR(), g_plant.driving ? 1 : 0,
                 d->target_mm_s, d->target_omega_dps, d->vl, d->vr, d->angle_deg, d->dist_mm,
-                ad_l, ad_fl, ad_fr, ad_r, (int)SimHw_LastContact());
+                ad_l, ad_fl, ad_fr, ad_r, (int)SimHw_LastContact(),
+                g_sensor_ray_mm[SENSOR_L], g_sensor_ray_mm[SENSOR_FL], g_sensor_ray_mm[SENSOR_FR], g_sensor_ray_mm[SENSOR_R]);
     }
     if (s_crash_stop && SimHw_LastContact() == CONTACT_OTHER) SimClock_Stop(STOP_CRASH);
     if (now >= s_time_limit_ms) SimClock_Stop(STOP_TIME_LIMIT);
     if (s_use_operator) {
         Operator_Tick();
+        if (s_probe && Operator_Done() && SimUi_ProbeReady()) {
+            SimUi_PrintProbe();
+            SimClock_Stop(STOP_PROBE);
+        }
         if (SimHw_MotorEnabled()) {
             s_motor_off_since = now;
             if (Operator_Done()) s_ran_after_script = true;
@@ -203,6 +216,14 @@ static int SetParam(const char *arg) {
         { "tread", &p->tread_mm }, { "wheel_d", &p->wheel_diameter_mm },
         { "slip_k", &p->slip_k }, { "slip_c", &p->slip_c_s },
         { "vbat", &p->vbat_v }, { "gyro_off", &p->gyro_offset_lsb },
+        // 回転の応答とばらつき(記録 21)
+        { "rot_acc_scale", &p->rot_acc_scale }, { "rot_wheel_frac", &p->rot_wheel_frac },
+        { "yaw_k0", &p->yaw_k0 }, { "yaw_k1", &p->yaw_k1 },
+        { "yaw_wn", &p->yaw_wn }, { "yaw_zeta", &p->yaw_zeta },
+        { "yaw_noise", &p->yaw_noise }, { "yaw_noise_tau", &p->yaw_noise_tau_s },
+        // 横のずれのばらつきと、横・前の面の当たり(記録 22)
+        { "slip_noise", &p->slip_noise }, { "slip_noise_tau", &p->slip_noise_tau_s },
+        { "contact_e", &p->contact_e }, { "contact_mu", &p->contact_mu },
     };
     const char *eq = strchr(arg, '=');
     if (eq == NULL) return -1;
@@ -221,7 +242,9 @@ static void Usage(void) {
                     "                          [--out truth.csv] [--poll-us us] [--limit-ms ms]\n"
                     "                          [--sd-dir dir] [--sd-write-ms ms] [--log-dec ticks]\n"
                     "                          [--maze file] [--seed n] [--start-dx mm] [--start-dy mm] [--start-deg deg]\n"
-                    "                          [--no-crash-stop] [--set name=value ...]\n");
+                    "                          [--no-crash-stop] [--out-every ms] [--flash file] [--set name=value ...]\n"
+                    "       plant_sim run --ops \"sel 0; sel 0; ...; hand\" [same options] [--probe]\n"
+                    "       plant_sim geometry     (robot outline and sensor poses, for the GUI)\n");
 }
 
 // 外周の壁だけの迷路(内側の壁はすべて「なし」として分かっている)
@@ -237,6 +260,45 @@ static void OpenMaze(WallMap *m) {
 }
 
 int main(int argc, char **argv) {
+    // 表示用の寸法(GUI が読む): 機体の外形の点と、センサーの位置・向き(機体の座標。x 前、y 左)
+    if (argc >= 2 && strcmp(argv[1], "geometry") == 0) {
+        const double (*pts)[2];
+        int n = World_RobotOutline(&pts);
+        for (int i = 0; i < n; i++) printf("outline,%.3f,%.3f\n", pts[i][0], pts[i][1]);
+        SensorModel_Init(1);
+        static const char *const kNames[SENSOR_COUNT] = { "l", "fl", "fr", "r" };
+        for (int i = 0; i < SENSOR_COUNT; i++) {
+            printf("sensor,%s,%.3f,%.3f,%.3f\n", kNames[i], g_sensor_params[i].x_mm, g_sensor_params[i].y_mm,
+                   g_sensor_params[i].angle_deg);
+        }
+        printf("start,%d,%d\n", MAZE_START_X, MAZE_START_Y);
+        return 0;
+    }
+    // 壁センサーの光線(壁センサーのモデルを合わせる解析用。記録 21): plant_sim rays <迷路ファイル>
+    // 標準入力の1行 "x_mm y_mm theta_deg"(迷路の座標の機体の位置と向き)ごとに、4つのセンサー(L FL FR R)の
+    // "距離 cos 当たったか" を1行に出す(当たらなければ距離は届く距離、cos は 0)。光線は SensorModel_Read と同じ
+    if (argc >= 3 && strcmp(argv[1], "rays") == 0) {
+        static WallMap maze;
+        MazePos goals[MAZE_GOAL_MAX];
+        uint8_t goal_count = 0;
+        if (!SimCore_LoadMazeFile(argv[2], &maze, goals, &goal_count)) return 1;
+        World_SetTruth(&maze);
+        SensorModel_Init(1);
+        double x, y, th;
+        while (scanf("%lf %lf %lf", &x, &y, &th) == 3) {
+            double t = th / RAD_TO_DEG, c = cos(t), sn = sin(t);
+            for (int i = 0; i < SENSOR_COUNT; i++) {
+                const SensorParams *p = &g_sensor_params[i];
+                double ox = x + c * p->x_mm - sn * p->y_mm, oy = y + sn * p->x_mm + c * p->y_mm;
+                double d = p->max_mm, ci = 0.0;
+                bool hit = World_Raycast(ox, oy, t + p->angle_deg / RAD_TO_DEG, p->max_mm, &d, &ci);
+                if (!hit) { d = p->max_mm; ci = 0.0; }
+                printf("%s%.3f %.5f %d", (i == 0) ? "" : " ", d, ci, hit ? 1 : 0);
+            }
+            printf("\n");
+        }
+        return 0;
+    }
     bool run = (argc >= 2 && strcmp(argv[1], "run") == 0);
     if (argc < 2 || (!run && strcmp(argv[1], "straight") != 0)) {
         Usage();
@@ -254,6 +316,10 @@ int main(int argc, char **argv) {
         const char *a = argv[i];
         if (strcmp(a, "--no-crash-stop") == 0) {
             s_crash_stop = false;
+            continue;
+        }
+        if (strcmp(a, "--probe") == 0) {
+            s_probe = true;
             continue;
         }
         const char *v = (i + 1 < argc) ? argv[i + 1] : NULL;
@@ -274,6 +340,8 @@ int main(int argc, char **argv) {
         else if (strcmp(a, "--start-dy") == 0) start_dy = atof(v);
         else if (strcmp(a, "--start-deg") == 0) start_deg = atof(v);
         else if (strcmp(a, "--ops") == 0) ops = v;
+        else if (strcmp(a, "--out-every") == 0) s_out_every = (atoi(v) > 0) ? (uint32_t)atoi(v) : 1u;
+        else if (strcmp(a, "--flash") == 0) SimHw_SetFlashFile(v);
         else if (strcmp(a, "--set") == 0) {
             if (SetParam(v) != 0) { fprintf(stderr, "unknown --set %s\n", v); return 2; }
         } else { Usage(); return 2; }
@@ -281,6 +349,7 @@ int main(int argc, char **argv) {
     }
 
     if (run) {
+        if (ops == NULL && s_probe) ops = "";
         if (ops == NULL) {
             fprintf(stderr, "run needs --ops (例: --ops \"sel 0; sel 4; sel 3; sel 2; hand\")\n");
             return 2;
@@ -310,6 +379,7 @@ int main(int argc, char **argv) {
     // スタートの区画の真ん中に北向き(ずらす量は迷路の座標。x 東、y 北)
     Plant_Reset(&g_plant, MAZE_START_X * WORLD_SECTION_MM + 90.0 + start_dx,
                 MAZE_START_Y * WORLD_SECTION_MM + 90.0 + start_dy, (90.0 + start_deg) / RAD_TO_DEG);
+    Plant_Seed(&g_plant, seed); // 機体のばらつき(記録 21)も同じ --seed で決まる
     SimClock_Reset();
     SimClock_SetPollUs(poll_us);
     SimClock_SetPlantStep(SimHw_PlantTick);
@@ -325,9 +395,9 @@ int main(int argc, char **argv) {
         if (s_log_open) fprintf(stderr, "log: closed without Logger_StreamEnd (run was stopped)\n");
     }
     const char *why = (r == 0) ? "done" : (r == STOP_TIME_LIMIT) ? "time limit" : (r == STOP_CRASH) ? "CRASH"
-                    : (r == STOP_SCRIPT_DONE) ? "done (script)" : "stopped";
+                    : (r == STOP_SCRIPT_DONE) ? "done (script)" : (r == STOP_PROBE) ? "probe" : "stopped";
     fprintf(stderr, "end: %s (reason %d), t %u ms, x %.2f mm, y %.2f mm, theta %.3f deg, crash %lu ms\n",
             why, r, SimClock_NowMs(), g_plant.x_mm, g_plant.y_mm, g_plant.theta_rad * RAD_TO_DEG,
             (unsigned long)SimHw_CrashCount());
-    return (r == 0 || r == STOP_SCRIPT_DONE) ? 0 : 1;
+    return (r == 0 || r == STOP_SCRIPT_DONE || r == STOP_PROBE) ? 0 : 1;
 }

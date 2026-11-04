@@ -23,6 +23,8 @@ bool Operator_SetScript(const char *script);
 void Operator_Tick(void);
 // 手順を全部やり終えた
 bool Operator_Done(void);
+// 最後の操作を終えた時刻[ms](手順が空なら 0)
+uint32_t Operator_DoneAtMs(void);
 // ファームウェアが UI で待っている(ボタンを読み続けて ms[ms] 経つ)
 bool Operator_UiWaiting(uint32_t ms);
 
