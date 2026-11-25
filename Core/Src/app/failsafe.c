@@ -3,7 +3,7 @@
 #include <math.h>
 #include <stdio.h>
 #include "interface/timer.h"
-#include "interface/led.h"
+#include "interface/indicator.h"
 #include "interface/sound.h"
 
 // 発動原因と、発動時の値(電圧/速度偏差/角速度)。ISRが書き、メインが読む。
@@ -110,21 +110,21 @@ float FailSafe_GetFilteredVoltage(void) {
 // シフトレジスタ(595)を通さないので、595側が壊れていても表示できる。
 #define FAILSAFE_BLINK_MS 250
 
-static uint8_t CauseLeds(FailSafeCause cause) {
+static IndStatus CauseLeds(FailSafeCause cause) {
     switch (cause) {
-        case FAILSAFE_LOW_VOLTAGE:      return LED_REAR_RIGHT;                              // LED_5
-        case FAILSAFE_VELOCITY_DIVERGE: return LED_FRONT_RIGHT | LED_LEFT;                  // LED_1,2
-        case FAILSAFE_GYRO_DIVERGE:     return LED_FRONT_RIGHT | LED_LEFT | LED_FRONT_LEFT; // LED_1〜3
-        default:                        return LED_DIRECT_ALL;
+        case FAILSAFE_LOW_VOLTAGE:      return IND_LOW_BATTERY;
+        case FAILSAFE_VELOCITY_DIVERGE: return IND_FAULT_VELOCITY;
+        case FAILSAFE_GYRO_DIVERGE:     return IND_FAULT_GYRO;
+        default:                        return IND_ALL;
     }
 }
 
 void FailSafe_Halt(void) {
     FailSafeCause cause = s_cause;
-    uint8_t pattern = CauseLeds(cause);
+    IndStatus pattern = CauseLeds(cause);
 
     // 直前のモード表示などが残っていると紛らわしいので、シフトレジスタのLEDは消しておく
-    LED_SetShiftPattern(0x0000u);
+    Indicator_ClearNumber();
 
     while (1) {
         printf("FAILSAFE: %s (value=%.2f, vbat=%.2f V)\r\n",
@@ -137,9 +137,9 @@ void FailSafe_Halt(void) {
         }
 
         for (int i = 0; i < 4; i++) {
-            LED_SetDirectPattern(pattern);
+            Indicator_SetStatus(pattern);
             Timer_DelayMs(FAILSAFE_BLINK_MS);
-            LED_SetDirectPattern(0x00u);
+            Indicator_SetStatus(IND_NONE);
             Timer_DelayMs(FAILSAFE_BLINK_MS);
         }
     }

@@ -99,9 +99,9 @@ void PartyMode_Run(void) {
         if (logging) {
             bool ok = Logger_StreamEnd(NULL);
             PrintStats(ok ? "stopped, log saved:" : "stopped, log save FAILED:", Timer_GetMs() - t0);
-            LED_SetDirectPattern(ok ? LED_DIRECT_ALL : MODE_UI_LED_SD_ERROR);
+            Indicator_SetStatus(ok ? IND_ALL : IND_LOG_ERROR);
             Timer_DelayMs(PARTY_SAVED_LIGHT_MS);
-            LED_SetDirectPattern(ok ? 0x00u : MODE_UI_LED_SD_ERROR);
+            Indicator_SetStatus(ok ? IND_NONE : IND_LOG_ERROR);
         } else {
             Logger_Stop();
             printf("stopped\r\n");

@@ -40,11 +40,11 @@ void StreamTest_Run(void) {
 
     while (1) {
         printf("interval: %lu ms  (click: change, hand: START)\r\n", (unsigned long)kDecimation[sel]);
-        LED_SetShiftPattern((uint16_t)(1u << sel));
+        Indicator_ShowChoice(sel);
         while (ModeUI_WaitHandStartOrClick()) {
             sel = (uint8_t)((sel + 1u) % 2u);
             printf("interval: %lu ms\r\n", (unsigned long)kDecimation[sel]);
-            LED_SetShiftPattern((uint16_t)(1u << sel));
+            Indicator_ShowChoice(sel);
         }
 
         SetupLogger(kDecimation[sel]);
@@ -93,11 +93,11 @@ void StreamTest_Run(void) {
                (unsigned long)st.blocks, (unsigned long)st.rows_per_block, (unsigned long)dropped,
                (unsigned long)st.write_avg_ms, (unsigned long)st.write_max_ms);
         if (ok) {
-            LED_SetDirectPattern(LED_DIRECT_ALL);
+            Indicator_SetStatus(IND_ALL);
             Timer_DelayMs(STREAM_TEST_SHOW_MS);
-            LED_SetDirectPattern(0x00u);
+            Indicator_SetStatus(IND_NONE);
         } else {
-            LED_SetDirectPattern(MODE_UI_LED_SD_ERROR);
+            Indicator_SetStatus(IND_LOG_ERROR);
         }
     }
 }

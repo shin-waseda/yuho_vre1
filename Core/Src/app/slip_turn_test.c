@@ -30,7 +30,7 @@
 #define SLIP_RECORD_MS   500     // 止まった所で前壁を読む長さ[ms](1kHz)
 
 // 途中で止まったときに点滅させる直結 LED(ボタンを押すまで。止まったことを見分けるため)
-#define SLIP_LED_STOPPED (LED_REAR_LEFT | LED_REAR_RIGHT)
+#define SLIP_LED_STOPPED IND_STOPPED
 
 static const float kSlipSpeeds[] = { 300.0f, 400.0f, 500.0f, 600.0f };
 static const float kStraightSpeeds[] = { 300.0f, 500.0f }; // まっすぐの走り(E・N)の速さ
@@ -638,7 +638,7 @@ static int KindPlaceNo(int kind) {
 // CAMERA のときは置いた所も撮るので、シフトレジスタの LED は消し、直結の LED_1〜6 を点けたままにする
 // (置く所が変わったときだけ、初めの 2 秒は点滅させる)。手をかざす前に撮る
 static void WaitHandShowingPlace(int place, bool changed) {
-    uint16_t bar = s_camera ? 0u : (uint16_t)((1u << (3u * (uint32_t)place)) - 1u);
+    uint8_t bar = s_camera ? 0u : (uint8_t)(3u * (uint32_t)place); // 棒グラフの数
     uint32_t t0 = Timer_GetMs();
     int shown = -1;
     while (ad_fl <= SENSOR_START_THRESHOLD) {
@@ -646,14 +646,14 @@ static void WaitHandShowingPlace(int place, bool changed) {
         bool blink = changed && (!s_camera || Timer_GetMs() - t0 < 2000u);
         int on = (!blink || ((Timer_GetMs() - t0) / 150u) % 2u == 0u) ? 1 : 0;
         if (on != shown) { // 変わったときだけ書く(シフトレジスタを毎回送らない)
-            LED_SetShiftPattern(on ? bar : 0u);
-            if (changed || s_camera) LED_SetDirectPattern(on ? LED_DIRECT_ALL : 0u);
+            Indicator_ShowCount(on ? bar : 0u);
+            if (changed || s_camera) Indicator_SetStatus(on ? IND_ALL : IND_NONE);
             shown = on;
         }
         Timer_DelayMs(1);
     }
-    LED_SetShiftPattern(0u);
-    LED_SetDirectPattern(0u);
+    Indicator_ClearNumber();
+    Indicator_SetStatus(IND_NONE);
     ModeUI_WaitHandStart();
 }
 
@@ -728,10 +728,10 @@ static void WaitClickTellingRun(uint32_t run) {
             Sound_Play(seq);
             last_sound = now;
         }
-        LED_SetDirectPattern((((now - t0) / 100u) % 2u == 0u) ? SLIP_LED_STOPPED : 0u);
+        Indicator_SetStatus((((now - t0) / 100u) % 2u == 0u) ? SLIP_LED_STOPPED : IND_NONE);
         Timer_DelayMs(1);
     }
-    LED_SetDirectPattern(0u);
+    Indicator_SetStatus(IND_NONE);
     while (Button_IsPressed()) Timer_DelayMs(10);
     Timer_DelayMs(20);
 }
@@ -739,13 +739,13 @@ static void WaitClickTellingRun(uint32_t run) {
 // CAMERA: 止まった機体の直結の LED_1〜6 だけを点け(カメラの校正の CAMERA_LED と同じ)、写真を撮ってボタンが押されるまで待つ
 static void WaitPhoto(uint32_t run) {
     printf("#%lu: take a photo from above, then click\r\n", (unsigned long)run);
-    LED_SetShiftPattern(0u);
-    LED_SetDirectPattern(LED_DIRECT_ALL);
+    Indicator_ClearNumber();
+    Indicator_SetStatus(IND_ALL);
     while (!Button_IsPressed()) {
         if (FailSafe_IsTripped()) FailSafe_Halt();
         Timer_DelayMs(1);
     }
-    LED_SetDirectPattern(0u);
+    Indicator_SetStatus(IND_NONE);
     while (Button_IsPressed()) Timer_DelayMs(10);
     Timer_DelayMs(20);
 }

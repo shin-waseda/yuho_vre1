@@ -199,11 +199,11 @@ void SlalomTest_Run(void) {
         // 旋回を選ぶ: ボタンのクリックで切り替え、手かざしで走り出す(シフトレジスタの LED に番号を出す)
         printf("put with the tail on the back wall (facing north). turn: %s  (click: change, hand: RUN)\r\n",
                kFileNames[sel]);
-        LED_SetShiftPattern((uint16_t)(1u << sel));
+        Indicator_ShowChoice(sel);
         while (ModeUI_WaitHandStartOrClick()) {
             sel = (uint8_t)((sel + 1u) % (TEST_TURN_COUNT * 2u));
             printf("turn: %s\r\n", kFileNames[sel]);
-            LED_SetShiftPattern((uint16_t)(1u << sel));
+            Indicator_ShowChoice(sel);
         }
         const TestTurn *t = &s_turns[sel / 2u];
         bool right = (sel % 2u) == 0u;
@@ -230,7 +230,7 @@ void SlalomTest_Run(void) {
         if (saved != SD_SAVE_OK) {
             printf("press button to DUMP\r\n");
             if (saved == SD_SAVE_FAILED) {
-                ModeUI_WaitClickBlinking(MODE_UI_LED_SD_ERROR); // 保存の失敗を左後ろのLEDの点滅で知らせながら待つ
+                ModeUI_WaitClickBlinking(IND_LOG_ERROR); // 保存の失敗を左後ろのLEDの点滅で知らせながら待つ
             } else {
                 ModeUI_WaitClick();
             }
@@ -263,12 +263,12 @@ static void SweepHalt(const char *why, uint8_t speed_no) {
     App_ControlLoop_SetEnabled(false);
     printf("SLALOM SWEEP stopped (%s) at speed #%u\r\n", why, speed_no);
     while (1) {
-        LED_SetShiftPattern((uint16_t)((1u << speed_no) - 1u));
+        Indicator_ShowCount(speed_no);
         for (int i = 0; i < 50; i++) {
             if (FailSafe_IsTripped()) FailSafe_Halt();
             Timer_DelayMs(10);
         }
-        LED_SetShiftPattern(0x0000u);
+        Indicator_ClearNumber();
         Timer_DelayMs(300);
     }
 }
@@ -289,7 +289,7 @@ void SlalomSweep_Run(void) {
     if (FailSafe_IsTripped()) FailSafe_Halt();
 
     SetupLogger();
-    LED_SetShiftPattern(0x0000u);
+    Indicator_ClearNumber();
     while (ModeUI_WaitHandStartOrClick()) {
         // 最初の1回だけ手かざしで始める(クリックは無視する)
     }

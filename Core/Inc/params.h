@@ -144,6 +144,13 @@
 // モーターの PWM の最大値(TIM2 の period。interface/motor.h の Motor_Drive の上限)
 #define PWM_MAX 4199
 
+// LED の表示(interface/indicator.c)
+// メニューの項目の数の上限(Indicator_ShowSelect は番号n をシフトレジスタの LED n, n+1 の2個で出すので 16 - 1)
+#define INDICATOR_SELECT_MAX 15
+// 起動時の電池の棒グラフの数。U6のはんだ不良対策で、確実に光るLED1〜7(D23〜D17)だけを使う。
+// 基板修理後は16に戻してよい。
+#define MODE_UI_BAR_LED_COUNT 7
+
 // ============================================================
 // バッテリー電圧 (2S LiPo)
 // VBAT -- R14(33k) -- VOL_CHECK(PC0) -- R15(20k) -- GND (yuho.netより)

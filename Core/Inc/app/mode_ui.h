@@ -4,7 +4,7 @@
 
 #include "global.h"
 
-#include "interface/led.h"
+#include "interface/indicator.h"
 #include "interface/uart.h"
 #include "robot_state.h"
 
@@ -86,19 +86,16 @@ typedef enum {
 // 試験モードの走行後、記録したログをSDカードへ保存し(バイナリ .bin)、結果をUARTに出す。
 // 成功ならマイコン直結のLED全部を0.5秒点灯して消す(ブロッキング)。
 // 失敗のときはLEDを変えずに SD_SAVE_FAILED を返すので、呼び出し側が
-// 次のボタン待ちを ModeUI_WaitClickBlinking(MODE_UI_LED_SD_ERROR) にして知らせる。
+// 次のボタン待ちを ModeUI_WaitClickBlinking(IND_LOG_ERROR) にして知らせる。
 SdSaveResult ModeUI_SaveLogToSD(void);
-
-// SDへの保存の失敗を知らせる直結LED(左後ろ = LED_6)
-#define MODE_UI_LED_SD_ERROR LED_REAR_LEFT
 
 // ボタンが押されて離されるまで待つ(チャタリング除去付き)。
 // 待っている間にフェイルセーフが発動したらFailSafe_Halt()へ入る(戻らない)。
 void ModeUI_WaitClick(void);
 
-// ModeUI_WaitClick() と同じだが、待っている間マイコン直結のLED(leds のビット。led.h の
-// LED_FRONT_RIGHT など)を0.1秒周期で点滅させる(エラー表示)。押されたらLEDを消して戻る。
-void ModeUI_WaitClickBlinking(uint8_t leds);
+// ModeUI_WaitClick() と同じだが、待っている間 状態のランプ(leds。interface/indicator.h の
+// IND_LOG_ERROR など)を0.1秒周期で点滅させる(エラー表示)。押されたらLEDを消して戻る。
+void ModeUI_WaitClickBlinking(IndStatus leds);
 
 // 非接触スタート。左前の壁センサー(FL)に手をかざして(SENSOR_START_THRESHOLD を
 // SENSOR_START_HOLD_MS 続けて超える)、離すまで待つ。かざしている間は左前の直結LEDを点ける。

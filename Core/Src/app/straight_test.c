@@ -7,7 +7,7 @@
 #include "app/failsafe.h"
 #include "app/logger.h"
 #include "app/search_run.h" // MazeRun_StartSequence(後ろの壁から真ん中へ進む)
-#include "interface/led.h"
+#include "interface/indicator.h"
 
 // 走行条件: 区画数ぶんを 最高速度・加速度 で走って止まる。
 #define STRAIGHT_TEST_SECTIONS   6   // 走らせる場所の広さに合わせる(6区画 = 1080mm)
@@ -178,7 +178,7 @@ void StraightTest_Run(void) {
 
         printf("press button to DUMP\r\n");
         if (saved == SD_SAVE_FAILED) {
-            ModeUI_WaitClickBlinking(MODE_UI_LED_SD_ERROR); // 保存の失敗を左後ろのLEDの点滅で知らせながら待つ
+            ModeUI_WaitClickBlinking(IND_LOG_ERROR); // 保存の失敗を左後ろのLEDの点滅で知らせながら待つ
         } else {
             ModeUI_WaitClick();
         }
@@ -246,9 +246,9 @@ static void SweepHalt(const char *why, uint8_t no) {
     App_ControlLoop_SetEnabled(false);
     printf("STRAIGHT SWEEP stopped (%s) at #%u\r\n", why, no);
     while (1) {
-        LED_SetShiftPattern((uint16_t)((1u << (no > 15u ? 15u : no)) - 1u));
+        Indicator_ShowCount((no > 15u ? 15u : no));
         DelayWatching(500);
-        LED_SetShiftPattern(0x0000u);
+        Indicator_ClearNumber();
         DelayWatching(300);
     }
 }
@@ -278,7 +278,7 @@ void StraightSweep_Run(void) {
            s_sections + 1);
     if (FailSafe_IsTripped()) FailSafe_Halt();
 
-    LED_SetShiftPattern(0x0000u);
+    Indicator_ClearNumber();
     ModeUI_WaitHandStart();
     Timer_DelayMs(STRAIGHT_TEST_START_DELAY_MS - GYRO_RECAL_MS); // 手を離す時間
     printf("gyro z offset: %.1f\r\n", App_RecalibrateGyroZ(GYRO_RECAL_MS));

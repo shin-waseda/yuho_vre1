@@ -7,7 +7,7 @@
 #include "app/control_loop.h"
 #include "app/failsafe.h"
 #include "app/logger.h"
-#include "interface/led.h"
+#include "interface/indicator.h"
 #include "interface/sdcard.h"
 
 #define SENSOR_SPIN_START_DELAY_MS 1000  // 手を離してから回り出すまでの待ち
@@ -82,7 +82,7 @@ void SensorSpin_Run(void) {
 
     while (1) {
         printf("put at the center of a cell (write down the walls and the heading). hand: START\r\n");
-        LED_SetDirectPattern(0x00u);
+        Indicator_SetStatus(IND_NONE);
         ModeUI_WaitHandStart();
         Timer_DelayMs(SENSOR_SPIN_START_DELAY_MS - GYRO_RECAL_MS); // 手を離す時間
         printf("gyro z offset: %.1f\r\n", App_RecalibrateGyroZ(GYRO_RECAL_MS));
@@ -92,7 +92,7 @@ void SensorSpin_Run(void) {
         char path[SDCARD_PATH_MAX];
         if (!Logger_StreamBegin(path, sizeof(path))) {
             printf("SD: cannot open a log file\r\n");
-            ModeUI_WaitClickBlinking(MODE_UI_LED_SD_ERROR);
+            ModeUI_WaitClickBlinking(IND_LOG_ERROR);
             continue;
         }
         printf("log: %s\r\n", path);
@@ -119,11 +119,11 @@ void SensorSpin_Run(void) {
         printf("log %s (dropped %lu rows)%s\r\n", saved ? "saved" : "save failed", (unsigned long)dropped,
                ok ? "" : ", spin timed out");
         if (saved) {
-            LED_SetDirectPattern(LED_DIRECT_ALL); // 保存できた合図(ModeUI_SaveLogToSD と同じ)
+            Indicator_SetStatus(IND_ALL); // 保存できた合図(ModeUI_SaveLogToSD と同じ)
             Timer_DelayMs(500);
-            LED_SetDirectPattern(0x00u);
+            Indicator_SetStatus(IND_NONE);
         } else {
-            ModeUI_WaitClickBlinking(MODE_UI_LED_SD_ERROR);
+            ModeUI_WaitClickBlinking(IND_LOG_ERROR);
         }
     }
 }

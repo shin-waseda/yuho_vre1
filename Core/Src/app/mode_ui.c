@@ -146,9 +146,9 @@ SdSaveResult ModeUI_SaveLogToSD(void) {
     }
     printf("SD: saved %s\r\n", path);
     Sound_LogSaved();
-    LED_SetDirectPattern(LED_DIRECT_ALL);
+    Indicator_SetStatus(IND_ALL);
     Timer_DelayMs(SD_SAVE_OK_LIGHT_MS);
-    LED_SetDirectPattern(0x00u);
+    Indicator_SetStatus(IND_NONE);
     return SD_SAVE_OK;
 }
 
@@ -168,7 +168,7 @@ void ModeUI_WaitClick(void) {
     WaitButtonRelease();
 }
 
-void ModeUI_WaitClickBlinking(uint8_t leds) {
+void ModeUI_WaitClickBlinking(IndStatus leds) {
     bool on = false;
     uint32_t last_toggle = Timer_GetMs() - ERROR_BLINK_HALF_MS; // すぐ1回目を点ける
     while (1) {
@@ -177,11 +177,11 @@ void ModeUI_WaitClickBlinking(uint8_t leds) {
         if (Timer_GetMs() - last_toggle >= ERROR_BLINK_HALF_MS) {
             last_toggle += ERROR_BLINK_HALF_MS;
             on = !on;
-            LED_SetDirectPattern(on ? leds : 0x00u);
+            Indicator_SetStatus(on ? leds : IND_NONE);
         }
         Timer_DelayMs(1);
     }
-    LED_SetDirectPattern(0x00u);
+    Indicator_SetStatus(IND_NONE);
     WaitButtonRelease();
 }
 
@@ -202,12 +202,12 @@ bool ModeUI_WaitHandStartOrClick(void) {
     }
     // 手をかざした: 離すまで待つ(ModeUI_WaitHandStart と同じ)
     printf("hand detected (FL:%u)\r\n", ad_fl);
-    LED_SetDirectPattern(LED_FRONT_LEFT);
+    Indicator_SetStatus(IND_HAND);
     while (ad_fl > SENSOR_START_THRESHOLD) {
         if (FailSafe_IsTripped()) FailSafe_Halt();
         Timer_DelayMs(1);
     }
-    LED_SetDirectPattern(0x00u);
+    Indicator_SetStatus(IND_NONE);
     return false;
 }
 
@@ -224,38 +224,32 @@ void ModeUI_WaitHandStart(void) {
         Timer_DelayMs(1);
     }
     printf("hand detected (FL:%u)\r\n", ad_fl); // しきい値を見直すときの目安
-    LED_SetDirectPattern(LED_FRONT_LEFT);
+    Indicator_SetStatus(IND_HAND);
 
     // 離す: しきい値を下回るまで待つ
     while (ad_fl > SENSOR_START_THRESHOLD) {
         if (FailSafe_IsTripped()) FailSafe_Halt();
         Timer_DelayMs(1);
     }
-    LED_SetDirectPattern(0x00u);
+    Indicator_SetStatus(IND_NONE);
 }
 
-// 2個点灯の窓をずらして表示するため、窓が収まる項目数に制限する。
-// (番号n はLED n, n+1を使うので、最大の番号は LED_SHIFT_COUNT-1)
-#define SELECT_MAX_ITEMS (LED_SHIFT_COUNT - 1)
+// 項目の数は、Indicator_ShowSelect で出せる数(INDICATOR_SELECT_MAX、params.h)までにする。
+#define SELECT_MAX_ITEMS INDICATOR_SELECT_MAX
 _Static_assert(MENU_COUNT_OF(s_menus) <= SELECT_MAX_ITEMS, "too many top menus for shift LED display");
 _Static_assert(MENU_COUNT_OF(s_test_modes) <= SELECT_MAX_ITEMS, "too many TEST modes for shift LED display");
 _Static_assert(MENU_COUNT_OF(s_sd_modes) <= SELECT_MAX_ITEMS, "too many SD modes for shift LED display");
 _Static_assert(MENU_COUNT_OF(s_run_modes) <= SELECT_MAX_ITEMS, "too many RUN modes for shift LED display");
 
-// 今選んでいる項目をLEDで示す。番号は1始まり(index 0 が 1番)で、番号n はLED n, n+1 の2個点灯。
-// 例: 1番→LED1,2 / 2番→LED2,3
+// 今選んでいる項目をLEDで示す(index 0 が 1番。yuho は番号n をLED n, n+1 の2個点灯で出す)。
 static void ShowIndex(uint8_t index) {
-    LED_SetShiftPattern((uint16_t)(0x3u << index));
+    Indicator_ShowSelect(index);
 }
 
 // 値(速さなど)を選んでいるときの表示: 番号n なら LED1〜n を点ける棒グラフ(1番が一番遅い値)。
 static void ShowValueIndex(uint8_t index) {
-    LED_SetShiftPattern((uint16_t)((1u << (index + 1u)) - 1u));
+    Indicator_ShowCount((uint8_t)(index + 1u));
 }
-
-// U6のはんだ不良対策で、確実に光るLED1〜7(D23〜D17)だけを使う。
-// 基板修理後はLED_SHIFT_COUNTに戻してよい。
-#define MODE_UI_BAR_LED_COUNT 7
 
 void ModeUI_ShowBattery(float vbat, uint32_t hold_ms) {
     float ratio = (vbat - FAILSAFE_LOW_VOLTAGE_V) / (BATTERY_FULL_V - FAILSAFE_LOW_VOLTAGE_V);
@@ -269,7 +263,7 @@ void ModeUI_ShowBattery(float vbat, uint32_t hold_ms) {
         if (n > MODE_UI_BAR_LED_COUNT) n = MODE_UI_BAR_LED_COUNT;
     }
 
-    LED_SetShiftPattern((uint16_t)((1u << n) - 1u));
+    Indicator_ShowCount((uint8_t)n);
     Timer_DelayMs(hold_ms);
 }
 
@@ -385,7 +379,7 @@ float ModeUI_SelectValueFrom(const char *name, const char *unit, const float *va
     if (start >= count) start = 0u;
     uint8_t i = SelectIndex(count, start); // ModeUI_SelectValue は1番(一番遅い値)から始める
     s_show_values = NULL;
-    LED_SetShiftPattern(0x0000u);
+    Indicator_ClearNumber();
     printf("%s: %.0f %s\r\n", name, values[i], unit);
     return values[i];
 }

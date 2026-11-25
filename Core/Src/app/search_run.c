@@ -161,15 +161,15 @@ static void Ev(LogEventCode code, float a, float b, float c, float d, float e) {
 static void DelayWatching(uint32_t ms);
 
 // LED を消すときのパターン。ログの保存に失敗していたら、SD の失敗を知らせる LED(左後ろ)を残す。
-static uint8_t LedIdlePattern(void) {
-    return s_log_failed ? MODE_UI_LED_SD_ERROR : 0x00u;
+static IndStatus LedIdlePattern(void) {
+    return s_log_failed ? IND_LOG_ERROR : IND_NONE;
 }
 
 // 直結の LED を全部 SEARCH_LOG_SAVED_LIGHT_MS 点けて消す(SD へ保存できた合図。ModeUI_SaveLogToSD と同じ)。
 static void ShowLogSaved(void) {
-    LED_SetDirectPattern(LED_DIRECT_ALL);
+    Indicator_SetStatus(IND_ALL);
     DelayWatching(SEARCH_LOG_SAVED_LIGHT_MS);
-    LED_SetDirectPattern(LedIdlePattern());
+    Indicator_SetStatus(LedIdlePattern());
 }
 
 // ログを SD へ流す(待ちのループの中で何度も呼ぶ。待たない)。
@@ -179,7 +179,7 @@ static void PollLog(void) {
     Logger_StreamPoll();
     if (!s_log_failed && Logger_StreamFailed()) {
         s_log_failed = true;
-        LED_SetDirectPattern(LedIdlePattern());
+        Indicator_SetStatus(LedIdlePattern());
     }
 }
 
@@ -404,11 +404,11 @@ static WallObservation ReadWalls(WallSensorValues *sv) {
     WallObservation obs = WallSense_Judge(*sv);
 
     // BlueEyes の get_wall と同じく、見えた壁を直結の LED に出す
-    uint8_t leds = LedIdlePattern();
-    if (obs.front) leds |= LED_FRONT_LEFT | LED_FRONT_RIGHT;
-    if (obs.left) leds |= LED_LEFT;
-    if (obs.right) leds |= LED_RIGHT;
-    LED_SetDirectPattern(leds);
+    IndStatus leds = LedIdlePattern();
+    if (obs.front) leds |= IND_WALL_FRONT;
+    if (obs.left) leds |= IND_WALL_LEFT;
+    if (obs.right) leds |= IND_WALL_RIGHT;
+    Indicator_SetStatus(leds);
     return obs;
 }
 
@@ -711,7 +711,7 @@ static bool StartRun(DrivePos *dp) {
 // 先にモーターの出力だけを 0 にしておく(制御を無効にすると目標の距離・位置が 0 に戻るので、無効にはしない)。
 // 止まっている間は LED を全部点ける(今までのゴールの合図と同じ)
 static void SaveMapAtGoal(void) {
-    LED_SetDirectPattern(LED_DIRECT_ALL);
+    Indicator_SetStatus(IND_ALL);
     DelayWatching(SEARCH_TURN_WAIT_MS); // 止まりきるのを待つ
     App_SetOutputPaused(true);
     DelayWatching(2); // 出力 0 の tick が1回は回るように
@@ -725,7 +725,7 @@ static void SaveMapAtGoal(void) {
         Sound_Error();
     }
     DelayWatching(SEARCH_TURN_WAIT_MS);
-    LED_SetDirectPattern(LedIdlePattern());
+    Indicator_SetStatus(LedIdlePattern());
 }
 
 // 斜めのコストの経路の作業領域(約 22KB)。全面探索の最短経路の候補(SEARCH_FULL_DIAG)と、最短走行の DIAG の経路で使う
@@ -863,9 +863,9 @@ static bool SearchLoop(const DrivePos *dp_start, WallObservation obs, WallSensor
                 }
                 if (s_search_scope == SEARCH_SCOPE_ONE_WAY && s_planner.phase == SEARCH_PHASE_TO_START) {
                     // 片道探索: ゴールの真ん中で止まって終わる(地図は FinishSearchRun で flash に残す)
-                    LED_SetDirectPattern(LED_DIRECT_ALL);
+                    Indicator_SetStatus(IND_ALL);
                     DelayWatching(SEARCH_GOAL_WAIT_MS);
-                    LED_SetDirectPattern(LedIdlePattern());
+                    Indicator_SetStatus(LedIdlePattern());
                     App_ControlLoop_SetEnabled(false);
                     return true;
                 }
@@ -873,9 +873,9 @@ static bool SearchLoop(const DrivePos *dp_start, WallObservation obs, WallSensor
                 if (s_planner.phase == SEARCH_PHASE_TO_START) SaveMapAtGoal();
                 ok = TurnBack(&dp, obs);
                 if (!ok) break;
-                LED_SetDirectPattern(LED_DIRECT_ALL);
+                Indicator_SetStatus(IND_ALL);
                 DelayWatching(SEARCH_GOAL_WAIT_MS);
-                LED_SetDirectPattern(LedIdlePattern());
+                Indicator_SetStatus(LedIdlePattern());
                 if (s_planner.phase == SEARCH_PHASE_DONE) {
                     App_ControlLoop_SetEnabled(false);
                     return true;
@@ -921,7 +921,7 @@ static void PrepareStart(const char *log_name) {
     SetupLogger(log_name);
     char path[SDCARD_PATH_MAX];
     s_log_failed = false;
-    LED_SetDirectPattern(0x00u);
+    Indicator_SetStatus(IND_NONE);
     s_log_file = Logger_StreamBegin(path, sizeof(path));
     printf("log: %s\r\n", s_log_file ? path : "(no SD, not saved)");
     if (s_log_file) Sound_LogStart();
@@ -967,7 +967,7 @@ static void EndRunLog(void) {
         } else {
             s_log_failed = true;
             Sound_Error();
-            LED_SetDirectPattern(LedIdlePattern());
+            Indicator_SetStatus(LedIdlePattern());
         }
     } else {
         Logger_Stop();
@@ -1027,11 +1027,11 @@ void SearchRun_Run(SearchAlgo algo) {
     while (1) {
         // 曲がり方を選ぶ: ボタンのクリックで切り替え、手かざしで走り出す(シフトレジスタの LED に番号を出す)
         printf("put in the start cell (facing north). turn type: %s  (click: change, hand: START)\r\n", kTypes[type]);
-        LED_SetShiftPattern((uint16_t)(1u << type));
+        Indicator_ShowChoice(type);
         while (ModeUI_WaitHandStartOrClick()) {
             type = (uint8_t)((type + 1u) % 2u);
             printf("turn type: %s\r\n", kTypes[type]);
-            LED_SetShiftPattern((uint16_t)(1u << type));
+            Indicator_ShowChoice(type);
         }
         s_search_slalom = (type == 1);
         s_run_kind = 0.0f; // 探索の曲がり方
@@ -1093,7 +1093,7 @@ void SearchMenu_Run(void) {
 
     while (1) {
         printf("put in the start cell (facing north). hand: START\r\n");
-        LED_SetShiftPattern(0x0000u);
+        Indicator_ClearNumber();
         while (ModeUI_WaitHandStartOrClick()) {
             // 手かざしで始める(クリックは無視する)
         }
@@ -1344,9 +1344,9 @@ static bool RunFastSlalom(const RunList *list) {
         ok = TurnBackAtGoal(&dp); // ゴールの真ん中で 180°
     }
     if (ok) {
-        LED_SetDirectPattern(LED_DIRECT_ALL);
+        Indicator_SetStatus(IND_ALL);
         DelayWatching(SEARCH_GOAL_WAIT_MS);
-        LED_SetDirectPattern(LedIdlePattern());
+        Indicator_SetStatus(LedIdlePattern());
     } else {
         Ev(LOG_EV_TIMEOUT, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f);
         App_SetTargetVelocity(0.0f);
@@ -1411,9 +1411,9 @@ static bool RunFast(void) {
     }
     if (ok) ok = TurnBackAtGoal(&dp); // ゴールの真ん中で 180°
     if (ok) {
-        LED_SetDirectPattern(LED_DIRECT_ALL);
+        Indicator_SetStatus(IND_ALL);
         DelayWatching(SEARCH_GOAL_WAIT_MS);
-        LED_SetDirectPattern(LedIdlePattern());
+        Indicator_SetStatus(LedIdlePattern());
     } else {
         Ev(LOG_EV_TIMEOUT, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f);
         App_SetTargetVelocity(0.0f);
@@ -1523,7 +1523,7 @@ void FastRun_Run(void) {
     if (FailSafe_IsTripped()) FailSafe_Halt(); // 起動時の低電圧など
 
     if (!PrepareFastRoute(goals, goal_count)) {
-        ModeUI_WaitClickBlinking(LED_DIRECT_ALL); // 地図・経路がないことを全部の LED の点滅で知らせる
+        ModeUI_WaitClickBlinking(IND_ALL); // 地図・経路がないことを全部の LED の点滅で知らせる
         while (1) {
             if (FailSafe_IsTripped()) FailSafe_Halt();
             Timer_DelayMs(10);
@@ -1533,7 +1533,7 @@ void FastRun_Run(void) {
     static const char *const kTypes[] = { "PIVOT", "SMALL", "LARGE", "DIAG" };
     if ((type == 1 && !s_run_small_ok) || (type == 2 && !s_run_large_ok) || (type == 3 && !s_run_diag_ok)) {
         printf("%s: no run list. reset and choose another type\r\n", kTypes[type]);
-        ModeUI_WaitClickBlinking(LED_DIRECT_ALL);
+        ModeUI_WaitClickBlinking(IND_ALL);
         while (1) {
             if (FailSafe_IsTripped()) FailSafe_Halt();
             Timer_DelayMs(10);
@@ -1542,7 +1542,7 @@ void FastRun_Run(void) {
     while (1) {
         // 手かざしで走り出す(終わったら、同じ設定で次の手かざしを待つ。クリックは無視する)
         printf("put in the start cell (facing north). run type: %s  (hand: START)\r\n", kTypes[type]);
-        LED_SetShiftPattern(0x0000u);
+        Indicator_ClearNumber();
         while (ModeUI_WaitHandStartOrClick()) {
         }
 
@@ -1617,7 +1617,7 @@ void DiagTest_Run(void) {
     if (FailSafe_IsTripped()) FailSafe_Halt();
     if (!BuildDiagTest(pattern, right, &s_run_diag)) {
         printf("DIAG TEST: could not build the run list\r\n");
-        ModeUI_WaitClickBlinking(LED_DIRECT_ALL);
+        ModeUI_WaitClickBlinking(IND_ALL);
         while (1) {
             if (FailSafe_IsTripped()) FailSafe_Halt();
             Timer_DelayMs(10);
@@ -1628,7 +1628,7 @@ void DiagTest_Run(void) {
     float est = PrintRunList("diag test", &s_run_diag, true, &prof);
     while (1) {
         printf("put in the cell (0,0) facing north (hand: START)\r\n");
-        LED_SetShiftPattern(0x0000u);
+        Indicator_ClearNumber();
         while (ModeUI_WaitHandStartOrClick()) {
         }
         s_run_kind = 1.0f; // 最短走行の走り方(4 = 斜めの旋回の試験)
@@ -1698,7 +1698,7 @@ void PlanBench_Run(void) {
         printf("no map in flash\r\n");
     }
     printf("PLAN BENCH: done\r\n");
-    LED_SetDirectPattern(LED_DIRECT_ALL);
+    Indicator_SetStatus(IND_ALL);
     while (1) {
         if (FailSafe_IsTripped()) FailSafe_Halt();
         Timer_DelayMs(10);
@@ -1860,21 +1860,21 @@ static void LongLogHalt(const char *why, uint8_t part, uint8_t step) {
     App_ControlLoop_SetEnabled(false);
     printf("LONG LOG stopped (%s). next: part %u step %u\r\n", why, part, step);
     while (1) {
-        LED_SetDirectPattern(LED_DIRECT_ALL);
-        LED_SetShiftPattern((uint16_t)((1u << part) - 1u));
+        Indicator_SetStatus(IND_ALL);
+        Indicator_ShowCount(part);
         for (int i = 0; i < 100; i++) {
             if (FailSafe_IsTripped()) FailSafe_Halt();
             Timer_DelayMs(10);
         }
-        LED_SetDirectPattern(0x00u);
-        LED_SetShiftPattern(0x0000u);
+        Indicator_SetStatus(IND_NONE);
+        Indicator_ClearNumber();
         Timer_DelayMs(300);
-        LED_SetShiftPattern((uint16_t)((1u << step) - 1u));
+        Indicator_ShowCount(step);
         for (int i = 0; i < 60; i++) {
             if (FailSafe_IsTripped()) FailSafe_Halt();
             Timer_DelayMs(10);
         }
-        LED_SetShiftPattern(0x0000u);
+        Indicator_ClearNumber();
         Timer_DelayMs(600);
     }
 }
@@ -1902,7 +1902,7 @@ void LongLogRun_Run(void) {
     PrintSettings(goals, goal_count);
     if (FailSafe_IsTripped()) FailSafe_Halt();
 
-    LED_SetShiftPattern(0x0000u);
+    Indicator_ClearNumber();
     while (ModeUI_WaitHandStartOrClick()) {
         // 最初の1回だけ手かざしで始める(あとは置き直さずに続ける)。クリックは無視する
     }
@@ -1968,12 +1968,12 @@ static void FastSweepHalt(const char *why, uint16_t no) {
     printf("FAST SWEEP stopped (%s) at #%u\r\n", why, no);
     uint16_t bar = (no > 15u) ? 15u : no;
     while (1) {
-        LED_SetShiftPattern((uint16_t)((1u << bar) - 1u));
+        Indicator_ShowCount(bar);
         for (int i = 0; i < 50; i++) {
             if (FailSafe_IsTripped()) FailSafe_Halt();
             Timer_DelayMs(10);
         }
-        LED_SetShiftPattern(0x0000u);
+        Indicator_ClearNumber();
         Timer_DelayMs(300);
     }
 }
@@ -2006,7 +2006,7 @@ void FastSweep_Run(void) {
     if (!PrepareFastRoute(goals, goal_count)) FastSweepHalt("no map / no route", 0);
 
     printf("put in the start cell (facing north). hand: START\r\n");
-    LED_SetShiftPattern(0x0000u);
+    Indicator_ClearNumber();
     while (ModeUI_WaitHandStartOrClick()) {
         // 最初の1回だけ手かざしで始める(あとは置き直さずに続ける)。クリックは無視する
     }
@@ -2071,7 +2071,7 @@ void FastBands_Run(void) {
     if (!PrepareFastRoute(goals, goal_count)) FastSweepHalt("no map / no route", 0);
 
     printf("put in the start cell (facing north). hand: START\r\n");
-    LED_SetShiftPattern(0x0000u);
+    Indicator_ClearNumber();
     while (ModeUI_WaitHandStartOrClick()) {
         // 最初の1回だけ手かざしで始める(あとは置き直さずに続ける)。クリックは無視する
     }
@@ -2133,7 +2133,7 @@ void AutonomousRun_Run(void) {
     if (FailSafe_IsTripped()) FailSafe_Halt(); // 起動時の低電圧など
 
     printf("put in the start cell (facing north). hand: START\r\n");
-    LED_SetShiftPattern(0x0000u);
+    Indicator_ClearNumber();
     while (ModeUI_WaitHandStartOrClick()) {
         // 手かざしで始める(クリックは無視する)。この後は最後まで触らない
     }
