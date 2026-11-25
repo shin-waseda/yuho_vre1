@@ -14,7 +14,7 @@
 //   TEST: SENSOR / SENSOR_LOG / VEL_PID / STRAIGHT / PIVOT / SLALOM / LED_TEST / PARTY /
 //         LONG_LOG / SLALOM_SWEEP / STRAIGHT_SWEEP / SENSOR_SPIN / CAMERA_LED / GYRO_SCALE / FRONT_WALL
 //   SD  : DUMP / DUMP_ALL / STREAM_TEST
-//   FAN : 吸引ファンの試験(一番上の階層の 12。中のモードは1つなので、選ぶとすぐ決まる)
+//   FAN : 一番上の階層の 12。1 吸引ファンの試験 / 2 宴会芸を吸引ありで(PARTY_FAN)
 //   4〜9: ログ取りのモードへのショートカット(選ぶとすぐ決まる。FAST_SWEEP 以外は値も params.h の SHORTCUT_* で決まっていて選ばない)
 //         4 STRAIGHT_SWEEP(v)，5 STRAIGHT_SWEEP(acc)，6 SLALOM_SWEEP(low)，7 SLALOM_SWEEP(high)，8 FAST_SWEEP，9 LONG_LOG，
 //         10 SENSOR_SPIN，11 STRAIGHT_SWEEP(long)
@@ -51,6 +51,7 @@ typedef enum {
     MODE_DIAG_TEST,       // 斜めの旋回の試験(45°・135°・V90・柱を回る V90 を1つ走る。RUN の TEST の 7)
     MODE_PLAN_BENCH,      // 経路の計算時間の試験(モーターは動かさない。RUN の TEST の 8)
     MODE_FAN_TEST,        // 吸引ファンの試験(デューティを 10% ずつ上げ、電圧の下がりと振動を測る。モーターは動かさない)
+    MODE_PARTY_FAN,       // 宴会芸を吸引ありで(向き・前後の位置を保ちながら PARTY_FAN_DUTY_PCT で回す)
     MODE_COUNT
 } RobotMode;
 

@@ -9,6 +9,7 @@
 #include "app/logger.h"
 #include "app/run_log.h"
 #include "interface/button.h"
+#include "interface/fan.h"
 #include "interface/log_store.h"
 
 // 手を離してから向きを保ち始めるまでの待ち[ms](手を離す時間)。
@@ -40,11 +41,19 @@ static void PrintStats(const char *head, uint32_t elapsed_ms) {
            Logger_StreamFailed() ? "  SD FAILED" : "");
 }
 
-void PartyMode_Run(void) {
+// 向き・前後の位置を保つ本体。fan_duty_pct > 0 なら、向きを保ち始めるときに吸引ファンも回す
+// (ジャイロのゼロ点を測り終えてから回す。羽根の振動がゼロ点に入らないように)。
+static void RunHold(uint32_t fan_duty_pct) {
     printf("PARTY: keep heading (gyro) and position (encoders), log streamed to SD until STOP\r\n");
     printf("ANGULAR: %s K_THETA=%.3f V/rad K_OMEGA=%.3f V/(rad/s), limit %.1f V\r\n",
            ANGULAR_CONTROL_ENABLE ? "ON" : "OFF", DRIVE_VD_K_THETA, DRIVE_VD_K_OMEGA,
            DRIVE_VD_FB_LIMIT_V);
+
+    if (fan_duty_pct > 0u) {
+        printf("FAN: %lu%% while holding (params.h PARTY_FAN_DUTY_PCT). it stops on failsafe "
+               "and when you press STOP, so it falls off a tilted board\r\n",
+               (unsigned long)fan_duty_pct);
+    }
 
     if (FailSafe_IsTripped()) FailSafe_Halt(); // 起動時の低電圧など
 
@@ -71,12 +80,21 @@ void PartyMode_Run(void) {
         Logger_Event(LOG_EV_GYRO_RECAL, gyro_offset, 0.0f, 0.0f, 0.0f, 0.0f);
         App_SetTargetVelocity(0.0f);
         App_ControlLoop_SetEnabled(true);
-        printf("holding heading. press button to STOP\r\n");
+        if (fan_duty_pct > 0u) {
+            Fan_SetDuty(fan_duty_pct); // ゼロ点を測り終えた後なので、羽根の振動はゼロ点に入らない
+            Logger_Event(LOG_EV_FAN_DUTY, (float)fan_duty_pct, 0.0f, 0.0f, 0.0f, 0.0f);
+        }
+        printf("holding heading%s. press button to STOP\r\n",
+               (fan_duty_pct > 0u) ? " with the fan" : "");
 
         uint32_t t0 = Timer_GetMs();
         uint32_t last_report = t0;
         while (1) {
             if (FailSafe_IsTripped()) {
+                if (fan_duty_pct > 0u) { // FailSafe_Halt でも止まるが、待たずに止める
+                    Fan_Stop();
+                    Logger_Event(LOG_EV_FAN_DUTY, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+                }
                 Logger_Event(LOG_EV_FAILSAFE, (float)FailSafe_GetCause(), FailSafe_GetFilteredVoltage(),
                              0.0f, 0.0f, 0.0f);
                 Timer_DelayMs(PARTY_LOG_DECIMATION * 2u); // イベントが記録の行に入るのを待つ
@@ -90,6 +108,10 @@ void PartyMode_Run(void) {
                 PrintStats(" ", now - t0);
             }
             if (Pressed()) break;
+        }
+        if (fan_duty_pct > 0u) {
+            Fan_Stop();
+            Logger_Event(LOG_EV_FAN_DUTY, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
         }
         Logger_Event(LOG_EV_CLICK, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
         App_ControlLoop_SetEnabled(false);
@@ -107,4 +129,12 @@ void PartyMode_Run(void) {
             printf("stopped\r\n");
         }
     }
+}
+
+void PartyMode_Run(void) {
+    RunHold(0u); // 吸引なし
+}
+
+void PartyFan_Run(void) {
+    RunHold(PARTY_FAN_DUTY_PCT);
 }
