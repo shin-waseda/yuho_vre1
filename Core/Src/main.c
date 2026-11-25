@@ -119,16 +119,16 @@ int main(void)
   FaultDiag_Print(); // HardFault の後に起動したなら、LED の点滅(約2秒)でも知らせる
   HAL_Delay(100);
 
-  ICM_Init();
+  Gyro_Init();
 
-  uint8_t whoami = ICM_Read(ICM_WHO_AM_I);
+  uint8_t whoami = Gyro_WhoAmI();
   printf("WHO_AM_I: 0x%02X\r\n", whoami);
 
   // ジャイロのゼロ点補正(約1.1秒)。この間は機体を動かさないこと。
   // App_ControlLoop_Init()がこの結果を取り込むので、必ずそれより前に行う。
   printf("Gyro calibrating... keep still\r\n");
-  ICM_CalibrateBlocking(1000);
-  GyroOffset goff = ICM_GetOffset();
+  Gyro_CalibrateBlocking(1000);
+  GyroOffset goff = Gyro_GetOffset();
   printf("Gyro offset X:%.1f Y:%.1f Z:%.1f\r\n", goff.x, goff.y, goff.z);
 
   Motor_Init();

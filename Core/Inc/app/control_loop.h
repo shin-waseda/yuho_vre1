@@ -8,7 +8,7 @@
 #include "interface/gyro.h"
 
 // 並進・旋回の制御/Odometry/フェイルセーフの初期化とジャイロオフセットの取り込み。
-// ICM_CalibrateBlocking()の後、HAL_TIM_Base_Start_IT(&htim6)の前に、
+// Gyro_CalibrateBlocking()の後、HAL_TIM_Base_Start_IT(&htim6)の前に、
 // main()から1回呼ぶこと。
 void App_ControlLoop_Init(void);
 

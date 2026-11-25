@@ -4,8 +4,6 @@
 #include "global.h"
 #include "params.h"
 
-#define PWM_MAX 4199
-
 void Motor_Init(void);
 
 // STBYピンでドライバ自体を有効/無効にする。

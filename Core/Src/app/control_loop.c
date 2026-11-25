@@ -138,7 +138,7 @@ void App_ControlLoop_Init(void) {
     s_vs_integral = 0.0f;
     DriveModel_Reset(&s_model);
     FailSafe_Init();
-    s_gyro_offset = ICM_GetOffset(); // ICM_CalibrateBlocking()後に呼ばれる前提
+    s_gyro_offset = Gyro_GetOffset(); // Gyro_CalibrateBlocking()後に呼ばれる前提
     GyroBias_Init(&s_bias_est);
     s_actual.left_mm_s = 0.0f;
     s_actual.right_mm_s = 0.0f;
@@ -544,7 +544,7 @@ void App_ControlTick(void) {
     s_actual = Odometry_Update(&s_odo, delta_l, delta_r, CONTROL_DT_S);
 
     // 6軸を1回で読む。制御に使うのは今までどおりジャイロ Z だけで、加速度とジャイロ X・Y はログに残すだけ
-    ImuData imu = ICM_ReadImu();
+    ImuData imu = Gyro_ReadImu();
     s_gyro_raw = imu.gyro;
     if (s_gyro_cal_ticks_left > 0) {
         s_gyro_cal_sum += (float)s_gyro_raw.z;
