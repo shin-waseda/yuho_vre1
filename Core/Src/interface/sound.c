@@ -3,6 +3,7 @@
 #include "main.h"
 #include "tim.h"
 #include "interface/fault_diag.h"
+#include "interface/fan.h"
 
 // ブザー(TIM3 CH2、PB5)。half_1(yozakura)の interface/sound を移したもの(2026-11-16)。
 // TIM3 は分周なし(プリスケーラ 0)で数えるので、周期 = タイマーのクロック / hz。音量はデューティで決める
@@ -28,6 +29,7 @@ void Sound_Init(void) {
 void Sound_Tone(uint32_t hz, uint32_t duty_pct) {
     if (hz == 0u || duty_pct == 0u || s_tim_clock_hz == 0u) {
         __HAL_TIM_SET_COMPARE(&htim3, TIM_CHANNEL_2, 0u);
+        Fan_ResetPeriod(); // 鳴らしていない間は、周期を吸引ファンの 20kHz に戻す(デューティは保つ)
         return;
     }
     uint32_t period = s_tim_clock_hz / hz; // 16bit に収まる(84MHz なら 1282Hz 以上)
@@ -35,6 +37,7 @@ void Sound_Tone(uint32_t hz, uint32_t duty_pct) {
     __HAL_TIM_SET_AUTORELOAD(&htim3, period - 1u);
     __HAL_TIM_SET_COMPARE(&htim3, TIM_CHANNEL_2, period * duty_pct / 100u);
     __HAL_TIM_SET_COUNTER(&htim3, 0u);
+    Fan_ReapplyDuty(); // 周期が変わったので、吸引ファン(CH1)の比較値を同じ % で作り直す
 }
 
 // s_cur の音を鳴らし始める。曲の終わりなら止める

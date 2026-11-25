@@ -21,6 +21,7 @@
 #include "app/front_wall_test.h"
 #include "app/slip_turn_test.h"
 #include "app/lat_ruler_test.h"
+#include "app/fan_test.h"
 #include "app/failsafe.h"
 #include "app/logger.h"
 #include "interface/log_store.h"
@@ -59,6 +60,7 @@ static const char *ModeName(RobotMode mode) {
         case MODE_PLAN_BENCH:    return "PLAN";
         case MODE_FAST_ALL:      return "FAST_ALL";
         case MODE_LAT_RULER_TEST: return "LAT_RULER";
+        case MODE_FAN_TEST:      return "FAN";
         default:               return "UNKNOWN";
     }
 }
@@ -85,6 +87,8 @@ static const RobotMode s_slalom_sweep_mode[] = { MODE_SLALOM_SWEEP };
 static const RobotMode s_straight_sweep_mode[] = { MODE_STRAIGHT_SWEEP };
 static const RobotMode s_fast_sweep_mode[] = { MODE_FAST_SWEEP };
 static const RobotMode s_sensor_spin_mode[] = { MODE_SENSOR_SPIN };
+// 吸引ファンの試験(TEST の一覧は上限(15)なので、一番上の階層に置いた。2026-11-25)
+static const RobotMode s_fan_mode[] = { MODE_FAN_TEST };
 static const float s_preset_straight_v[] = SHORTCUT_STRAIGHT_V;
 static const float s_preset_straight_acc[] = SHORTCUT_STRAIGHT_ACC;
 static const float s_preset_slalom_low[] = SHORTCUT_SLALOM_LOW;
@@ -115,6 +119,8 @@ static const ModeMenu s_menus[] = {
     { "SENSOR_SPIN",         s_sensor_spin_mode,    1u, NULL, 0u }, // 値を選ぶ所はない
     // 長い通路で 2000〜3000mm/s(2026-11-17。前からの番号を変えないよう最後に足した)
     { "STRAIGHT_SWEEP(long)", s_straight_sweep_mode, 1u, s_preset_straight_long, MENU_COUNT_OF(s_preset_straight_long) },
+    // 吸引ファンの試験(2026-11-25。前からの番号を変えないよう最後に足した)。値(上限のデューティ)は中で選ぶ
+    { "FAN",                  s_fan_mode,            1u, NULL, 0u },
 };
 
 // 選んだショートカットの値と、次に使う番号
@@ -494,6 +500,9 @@ void ModeUI_Run(RobotMode mode) {
             break;
         case MODE_PLAN_BENCH:
             PlanBench_Run();
+            break;
+        case MODE_FAN_TEST:
+            FanTest_Run();
             break;
         default:
             break;

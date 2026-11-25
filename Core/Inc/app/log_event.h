@@ -82,8 +82,15 @@ typedef enum {
     // ---- 横の物差しの試験(RUN の TEST の LAT_RULER。北を向いて止まって読んだ 1 点)----
     LOG_EV_LAT_RULER = 65,    // a:index b:offset c:l d:r e:facing
     LOG_EV_LAT_RULER2 = 66,   // a:index b:front_fl c:front_fr d:angle_err e:vbat
+    // ---- 吸引ファンの試験(TEST の FAN。2026-11-25)----
+    LOG_EV_FAN_STEP = 67,     // a:duty b:vbat_mean c:vbat_min d:vbat_drop e:acc_z_sd
+    LOG_EV_FAN_STEP2 = 68,    // a:duty b:acc_z_mean c:gyro_x_sd d:gyro_y_sd e:samples
 } LogEventCode;
 
+// LOG_EV_FAN_STEP / LOG_EV_FAN_STEP2: 吸引ファンの試験(app/fan_test)で、1 段のデューティを止まったまま
+//   1.5 秒測った値。duty は 0〜100[%](0 は回していないときの基準)、vbat_mean / vbat_min はその間の電池の電圧[V]、
+//   vbat_drop は 0% のときの平均からの下がり[V](そのデューティの電流の目安)、acc_z_sd / gyro_x_sd / gyro_y_sd は
+//   上下の加速度[m/s²]と左右の角速度[dps]の標準偏差(羽根の釣り合いの目安)、samples は測った回数。
 // LOG_EV_LAT_RULER: offset は区画の真ん中からの横のずれ[mm](東が +。エンコーダーで寄った量の目標)、l・r は北を向いて
 //   止まって読んだ横のセンサーの平均。facing は直前に向いていた壁(0 なし、1 西、2 東)。
 // LOG_EV_LAT_RULER2: front_fl・front_fr はその壁を向いていたときの前のセンサーの平均(前壁の物差しで横の位置を確かめる用)、

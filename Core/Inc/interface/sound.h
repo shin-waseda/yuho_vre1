@@ -7,7 +7,8 @@
 
 // ブザー(TIM3 CH2、PB5)で音を鳴らす。half_1(yozakura)の interface/sound を移したもの(2026-11-16)。
 // 鳴らしている間も止まらない(SysTick の 1ms ごとに Sound_Tick() で次の音へ進む)。
-// TIM3 は FAN(CH1)と周期を共有しているので、音を鳴らすと FAN の PWM の周期も変わる(今は FAN を使っていない)。
+// TIM3 は吸引ファン(CH1)と周期を共有しているので、音を鳴らすとファンの PWM の周期も変わる。
+// デューティは変わらない(Sound_Tone が Fan_ReapplyDuty() で比較値を作り直す。interface/fan.h)。
 
 // 音の高さ[Hz](7 オクターブ目。yozakura のブザーは共振 4kHz の近くで大きく鳴った)
 #define NOTE_C7  2093

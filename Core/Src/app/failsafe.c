@@ -5,6 +5,7 @@
 #include "interface/timer.h"
 #include "interface/indicator.h"
 #include "interface/sound.h"
+#include "interface/fan.h"
 
 // 発動原因と、発動時の値(電圧/速度偏差/角速度)。ISRが書き、メインが読む。
 static volatile FailSafeCause s_cause = FAILSAFE_NONE;
@@ -120,6 +121,7 @@ static IndStatus CauseLeds(FailSafeCause cause) {
 }
 
 void FailSafe_Halt(void) {
+    Fan_Stop(); // 吸引ファンを止める(モーターは ISR が止めている)
     FailSafeCause cause = s_cause;
     IndStatus pattern = CauseLeds(cause);
 

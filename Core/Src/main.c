@@ -30,6 +30,7 @@
 /* USER CODE BEGIN Includes */
 #include "interface/gyro.h"
 #include "interface/motor.h"
+#include "interface/fan.h"
 #include "interface/battery.h"
 #include "interface/encoder.h"
 #include "interface/sdcard.h"
@@ -132,6 +133,7 @@ int main(void)
   printf("Gyro offset X:%.1f Y:%.1f Z:%.1f\r\n", goff.x, goff.y, goff.z);
 
   Motor_Init();
+  Fan_Init(); // 吸引ファン(TIM3 CH1)。デューティ 0 = 止まったままで始める
 
 HAL_TIM_Encoder_Start(&htim4, TIM_CHANNEL_ALL);  // ENC_L
 HAL_TIM_Encoder_Start(&htim8, TIM_CHANNEL_ALL);  // ENC_R
