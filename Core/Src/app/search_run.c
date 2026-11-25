@@ -8,7 +8,7 @@
 #include "app/control_loop.h"
 #include "app/failsafe.h"
 #include "app/logger.h"
-#include "interface/sdcard.h"
+#include "interface/log_store.h"
 #include "interface/flash.h"
 #include "interface/fault_diag.h"
 #include "interface/sound.h"
@@ -919,7 +919,7 @@ static void PrepareStart(const char *log_name) {
 
     // ログを流すファイルを作る(先に領域を確保するので、少し時間がかかることがある)
     SetupLogger(log_name);
-    char path[SDCARD_PATH_MAX];
+    char path[LOG_STORE_PATH_MAX];
     s_log_failed = false;
     Indicator_SetStatus(IND_NONE);
     s_log_file = Logger_StreamBegin(path, sizeof(path));

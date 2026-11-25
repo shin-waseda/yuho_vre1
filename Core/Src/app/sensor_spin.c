@@ -8,7 +8,7 @@
 #include "app/failsafe.h"
 #include "app/logger.h"
 #include "interface/indicator.h"
-#include "interface/sdcard.h"
+#include "interface/log_store.h"
 
 #define SENSOR_SPIN_START_DELAY_MS 1000  // 手を離してから回り出すまでの待ち
 #define SENSOR_SPIN_HOLD_MS        500   // 回る前・左右の間・回った後に止まって記録する時間
@@ -89,7 +89,7 @@ void SensorSpin_Run(void) {
         App_ResetGyroAngle(); // スタートの向きを 0° にする
 
         SetupLogger();
-        char path[SDCARD_PATH_MAX];
+        char path[LOG_STORE_PATH_MAX];
         if (!Logger_StreamBegin(path, sizeof(path))) {
             printf("SD: cannot open a log file\r\n");
             ModeUI_WaitClickBlinking(IND_LOG_ERROR);

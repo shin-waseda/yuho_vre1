@@ -23,7 +23,7 @@
 #include "app/lat_ruler_test.h"
 #include "app/failsafe.h"
 #include "app/logger.h"
-#include "interface/sdcard.h"
+#include "interface/log_store.h"
 #include "interface/sound.h"
 
 static const char *ModeName(RobotMode mode) {
@@ -134,7 +134,7 @@ static void WaitButtonRelease(void) {
 #define ERROR_BLINK_HALF_MS   50  // エラーの点滅の半周期(0.1秒周期)
 
 SdSaveResult ModeUI_SaveLogToSD(void) {
-    if (!SDCard_IsMounted()) {
+    if (!LogStore_IsReady()) {
         printf("SD: not mounted, skip saving\r\n");
         return SD_SAVE_SKIPPED;
     }

@@ -4,7 +4,7 @@
 #include <string.h>
 #include "interface/timer.h"
 #include "interface/uart.h"
-#include "interface/sdcard.h"
+#include "interface/log_store.h"
 
 // 1回のLogger_Sample()(制御の1tick)の長さ[ms]。制御周期は1ms以上の前提。
 #define LOGGER_TICK_MS ((uint32_t)(CONTROL_DT_S * 1000.0f + 0.5f))
@@ -333,16 +333,16 @@ bool Logger_SaveFile(char *path_out, uint32_t path_len) {
         printf("no data to save!\r\n");
         return false;
     }
-    if (!SDCard_IsMounted()) return false;
-    if (!SDCard_OpenNewSequential(s_dir_name, FileNameOrDefault(), "bin", path_out, path_len)) return false;
+    if (!LogStore_IsReady()) return false;
+    if (!LogStore_OpenNew(s_dir_name, FileNameOrDefault(), "bin", path_out, path_len)) return false;
 
     uint32_t n = BuildBinHeader("YLOG1", 0);
-    bool ok = (n > 0) && SDCard_Write(s_header_buf, n);
+    bool ok = (n > 0) && LogStore_Write(s_header_buf, n);
     uint32_t rows_bytes = s_sample_count * s_field_count * (uint32_t)sizeof(float);
-    if (ok && rows_bytes > 0) ok = SDCard_Write(s_buffer, rows_bytes);
+    if (ok && rows_bytes > 0) ok = LogStore_Write(s_buffer, rows_bytes);
 
     // 書き込みに失敗しても閉じる(開いたままだと次が開けない)
-    bool closed = SDCard_Close();
+    bool closed = LogStore_Close();
     return ok && closed;
 }
 
@@ -350,26 +350,26 @@ bool Logger_SaveFile(char *path_out, uint32_t path_len) {
 
 bool Logger_StreamBegin(char *path_out, uint32_t path_len) {
     if (s_state == LOGGER_RECORDING || s_stream) return false;
-    if (!SDCard_IsMounted()) return false;
+    if (!LogStore_IsReady()) return false;
 
     uint32_t n = BuildBinHeader("YLOG2", STREAM_BLOCK_BYTES);
     if (n != LOG_BIN_HEADER_BYTES) return false; // 列名が長すぎて 512 に収まらない
-    if (!SDCard_StreamOpen(s_dir_name, FileNameOrDefault(), "bin", LOGGER_STREAM_RESERVE_BYTES,
+    if (!LogStore_StreamOpen(s_dir_name, FileNameOrDefault(), "bin", LOGGER_STREAM_RESERVE_BYTES,
                            path_out, path_len)) {
         return false;
     }
     // 先頭を書く(走る前なので、書き終わるまで待つ)
-    bool ok = SDCard_StreamWrite(0, s_header_buf, LOG_BIN_HEADER_BYTES);
+    bool ok = LogStore_StreamWrite(0, s_header_buf, LOG_BIN_HEADER_BYTES);
     uint32_t t0 = Timer_GetMs();
     int r = 1;
-    while (ok && (r = SDCard_StreamPoll()) == 1) {
+    while (ok && (r = LogStore_StreamPoll()) == 1) {
         if (Timer_GetMs() - t0 > 1000u) {
             ok = false;
             break;
         }
     }
     if (!ok || r != 0) {
-        SDCard_StreamClose(LOG_BIN_HEADER_BYTES);
+        LogStore_StreamClose(LOG_BIN_HEADER_BYTES);
         return false;
     }
 
@@ -401,7 +401,7 @@ void Logger_StreamPoll(void) {
         uint32_t now = Timer_GetMs();
         if (now == s_last_poll_ms) return;
         s_last_poll_ms = now;
-        int r = SDCard_StreamPoll();
+        int r = LogStore_StreamPoll();
         if (r == 1) return;
         if (r < 0) {
             s_stream_failed = true;
@@ -431,7 +431,7 @@ void Logger_StreamPoll(void) {
     head[1] = s_blk_seq;
     head[2] = s_blk_rows[b];
     head[3] = s_field_count;
-    if (SDCard_StreamWrite(offset, head, STREAM_BLOCK_BYTES)) {
+    if (LogStore_StreamWrite(offset, head, STREAM_BLOCK_BYTES)) {
         s_writing = (int8_t)b;
         s_write_start_ms = Timer_GetMs();
     }
@@ -453,7 +453,7 @@ bool Logger_StreamEnd(uint32_t *dropped_rows) {
             break;
         }
     }
-    bool closed = SDCard_StreamClose(LOG_BIN_HEADER_BYTES + s_blk_seq * STREAM_BLOCK_BYTES);
+    bool closed = LogStore_StreamClose(LOG_BIN_HEADER_BYTES + s_blk_seq * STREAM_BLOCK_BYTES);
     if (dropped_rows != NULL) *dropped_rows = s_stream_dropped;
     s_stream = false;
     return !s_stream_failed && closed;

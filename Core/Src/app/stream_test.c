@@ -9,7 +9,7 @@
 #include "app/logger.h"
 #include "app/run_log.h"
 #include "interface/button.h"
-#include "interface/sdcard.h"
+#include "interface/log_store.h"
 
 #define STREAM_TEST_MAX_MS      120000u // 押さなくても、これで止める
 #define STREAM_TEST_REPORT_MS   2000u   // 途中経過を出す間隔(printf の待ちも、走行中のメインの仕事の代わり)
@@ -31,7 +31,7 @@ void StreamTest_Run(void) {
     printf("STREAM TEST: stream log to SD while the main loop keeps polling (motors off)\r\n");
     printf("block %lu bytes, reserve %lu bytes\r\n",
            (unsigned long)LOGGER_STREAM_BLOCK_BYTES, (unsigned long)LOGGER_STREAM_RESERVE_BYTES);
-    if (!SDCard_IsMounted()) {
+    if (!LogStore_IsReady()) {
         printf("SD not mounted\r\n");
     }
 
@@ -48,7 +48,7 @@ void StreamTest_Run(void) {
         }
 
         SetupLogger(kDecimation[sel]);
-        char path[SDCARD_PATH_MAX];
+        char path[LOG_STORE_PATH_MAX];
         uint32_t t_open = Timer_GetMs();
         if (!Logger_StreamBegin(path, sizeof(path))) {
             printf("stream begin failed\r\n");

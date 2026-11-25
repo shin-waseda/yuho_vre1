@@ -9,7 +9,7 @@
 #include "app/logger.h"
 #include "app/run_log.h"
 #include "interface/button.h"
-#include "interface/sdcard.h"
+#include "interface/log_store.h"
 
 // 手を離してから向きを保ち始めるまでの待ち[ms](手を離す時間)。
 #define PARTY_START_DELAY_MS 1000
@@ -60,7 +60,7 @@ void PartyMode_Run(void) {
         App_ResetGyroAngle(); // 今の向きを 0° にする(保つ向きの基準)
 
         SetupLogger();
-        char path[SDCARD_PATH_MAX];
+        char path[LOG_STORE_PATH_MAX];
         bool logging = Logger_StreamBegin(path, sizeof(path));
         printf("log: %s\r\n", logging ? path : "(no SD, not saved)");
 
