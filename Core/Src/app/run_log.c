@@ -34,7 +34,11 @@ void RunLog_Setup(const char *dir, const char *file, uint32_t decimation) {
     Logger_AddField("angle_ref", &d->angle_ref_deg);
     Logger_AddField("angle", &d->angle_deg);
     Logger_AddField("fb_d", &d->fb_d);
-    Logger_AddField("lat_err", &d->lat_err_mm); // これで 40 列(LOGGER_MAX_FIELDS)
+    Logger_AddField("lat_err", &d->lat_err_mm);
+    // 前後のずれと、横のずれの FB が足したずらし Δθ(2026-11-29)。pos_corr は上限 200mm/s、lat_ofs は上限 3°・
+    // レート 30dps で張り付くので、元のずれとずらしの両方を見て、飽和に当たっているかを見分ける。これで 41 列
+    Logger_AddField("along_err", &d->along_err_mm);
+    Logger_AddField("lat_ofs", &d->lat_ofs_deg);
     // 壁センサー・電池
     Logger_AddField("ad_l", &d->ad_l);
     Logger_AddField("ad_fl", &d->ad_fl);

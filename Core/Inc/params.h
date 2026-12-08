@@ -98,12 +98,15 @@
 
 // 横のずれの FB(2026-11-04)．目標の位置(目標の距離と目標の向きを積む)と推定の位置(進んだ距離とジャイロを積む)を
 // 2次元で持ち，目標の向きに対する横のずれ e[mm](左 +)を，目標の向きのずらし Δθ = −e / LATERAL_L_MM [rad] にして返す．
-// 横のずれは de/ds = −e / L で縮む(進む距離 L ほどで 1/e)．車輪は横に動けないので，直進している間(目標の角速度 0，
-// 目標の速さ > 0，前壁合わせでない)だけ効かせ，それ以外は Δθ を 0 へ戻す．壁センサーは使わない．
+// 横のずれは de/ds = −e / L で縮む(進む距離 L ほどで 1/e)．車輪は横に動けないので，進んでいる間
+// (目標の速さ > 0，前壁合わせでない)だけ効かせ，それ以外は Δθ を 0 へ戻す．壁センサーは使わない．
+// 曲線の最中も効かせるかは走りごとに選ぶ(2026-11-29，最短走行の LAT IN TURN)．選ばなければ，いままでどおり
+// 直進の間(目標の角速度 0)だけ．超信地旋回(目標の速さ 0)は，横に動く手だてがないのでどちらでも効かない．
 // エンコーダとジャイロに見えないずれ(横滑り・超信地旋回でこすれて動いた分・車輪の径の誤差)は直せない．
 #define LATERAL_CONTROL_ENABLE 1     // 0 にすると横のずれを返さない(比較試験用)
+#define LATERAL_IN_TURN_ENABLE 1     // 0 にすると曲線の最中は効かせない(走りごとの選びを無視する．比較試験用)
 #define LATERAL_L_MM           100.0f // 縮む距離[mm](仮の値)
-#define LATERAL_OFS_MAX_DEG    3.0f   // Δθ の上限[deg]
+#define LATERAL_OFS_MAX_DEG    3.0f   // Δθ の上限[deg](曲線の最中も同じ値．広げるのは次の段)
 #define LATERAL_OFS_RATE_DPS   30.0f  // Δθ を変える速さの上限[dps](切り替わりで向きが跳ばないように)
 
 // 超信地旋回の合わせ込み(2026-11-04)．台形が終わった後，ジャイロの角度が目標に合うまで
@@ -457,6 +460,25 @@
     { 1500.0f, 8000.0f, 5000.0f, 600.0f, 2u }, \
 }
 #define FAST_BAND_REPEAT        1       // 速度帯ごとに走る回数
+
+// 今回の試験(RUN の 5 FAST_TEST。app/search_run の FastTest_Run)。値を選ばずに、ここの設定で走るだけの枠。
+// 今試したいことに合わせて中身を書き換えて使う(2026-11-30 にユーザーの依頼で、最短走行の制御全部乗せ(FAST_ALL)から
+// 作り替えた。全部乗せは RUN の FAST で WALL / EDGE / SLALOM FRONT / TURN BACK ALIGN を全部 ON にすれば同じ)。
+// 走行の間の待ち・電池の閾値・帰り道の速さは LONG_LOG_* と同じ。
+// いまの中身: 横のずれの FB を曲線の最中も効かせる(LAT IN TURN)の OFF と ON を、1回の手かざしで続けて走って比べる
+#define FAST_TEST_V_MM_S        FAST_V_MM_S      // 直進の最高速度
+#define FAST_TEST_ACCEL_MM_S2   FAST_ACCEL_MM_S2 // 直進の加速度
+#define FAST_TEST_DECEL_MM_S2   FAST_ACCEL_MM_S2 // 直進の減速度
+// 小回りの速さ。上げると滑り(β)が増えて曲線の中の横のずれも増えるので、ON / OFF の差は見やすくなる
+// (2026-11-17 の計算では曲がる間の横のずれの最大が 500mm/s で 2.4mm、750mm/s で 5.2mm。上限 3° の線形域は ±5.2mm)
+#define FAST_TEST_SMALL_V_MM_S  FAST_SMALL_V_MM_S
+#define FAST_TEST_TYPE          1       // 走り方(1 SMALL，2 LARGE。斜め・超信地旋回はこのモードでは走れない)
+// 行き(最短走行)で使う壁の補正のビット(0 なら使わない。1 横壁追従，2 壁切れ，4 小回りの前壁，8 180° の前壁)．
+// ゴールの 180° と帰り道は，ここの値によらず全部乗せ(壁を使わないと 180° の向きを保証できないため)
+#define FAST_TEST_WALL_CORR     0
+#define FAST_TEST_LAT_IN_TURN_BOTH 1    // 1 なら OFF → ON の2本を続けて走る(比べる)，0 なら下の値で1本だけ
+#define FAST_TEST_LAT_IN_TURN   1       // BOTH が 0 のときだけ使う(1 曲線の最中も効かせる，0 効かせない)
+#define FAST_TEST_REPEAT        1       // 上のひと組を何回くり返すか
 
 // 自立賞(RUN の AUTO。app/search_run の AutonomousRun_Run)。1回の手かざしで、機体に触らずに
 // 探索 → 最短走行とスタートへの帰り道 を AUTONOMOUS_FAST_COUNT 回 走る。走る前に選ぶものはない(ここで決める)。

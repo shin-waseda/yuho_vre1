@@ -23,6 +23,7 @@
 #include "app/lat_ruler_test.h"
 #include "app/fan_test.h"
 #include "app/failsafe.h"
+#include "app/control_loop.h"
 #include "app/logger.h"
 #include "interface/log_store.h"
 #include "interface/sound.h"
@@ -58,7 +59,7 @@ static const char *ModeName(RobotMode mode) {
         case MODE_SLIP_TURN_TEST: return "SLIP";
         case MODE_DIAG_TEST:     return "DIAG";
         case MODE_PLAN_BENCH:    return "PLAN";
-        case MODE_FAST_ALL:      return "FAST_ALL";
+        case MODE_FAST_TEST:     return "FAST_TEST";
         case MODE_LAT_RULER_TEST: return "LAT_RULER";
         case MODE_FAN_TEST:      return "FAN";
         case MODE_PARTY_FAN:     return "PARTY_FAN";
@@ -75,8 +76,9 @@ static const RobotMode s_test_modes[] = {
 };
 static const RobotMode s_run_modes[] = {
     // SEARCH は地図・行き先・アルゴリズムなどを中で選ぶ(SearchMenu_Run)。ログ取りの走行は TEST の中で選ぶ(RunTest_Run)
-    // FAST_ALL は最短走行の制御全部乗せ(2026-11-07。前からの番号を変えないよう最後に足した)
-    MODE_SEARCH, MODE_FAST_RUN, MODE_RUN_TEST, MODE_AUTONOMOUS, MODE_FAST_ALL,
+    // 5 FAST_TEST は今回の試験の枠(params.h の FAST_TEST_* で走るだけ。選ぶものはない)。
+    // 2026-11-07 に最短走行の制御全部乗せ(FAST_ALL)として足し、2026-11-30 に試験の枠へ作り替えた(番号はそのまま)
+    MODE_SEARCH, MODE_FAST_RUN, MODE_RUN_TEST, MODE_AUTONOMOUS, MODE_FAST_TEST,
 };
 static const RobotMode s_sd_modes[] = {
     MODE_SD_DUMP, MODE_SD_DUMP_ALL, MODE_STREAM_TEST,
@@ -409,6 +411,11 @@ static void RunTest_Run(void) {
 }
 
 void ModeUI_Run(RobotMode mode) {
+    // 横のずれの FB を曲線の最中も効かせる選び(最短走行の LAT IN TURN)は、そのモードの中だけのもの。
+    // 探索・最短走行は走り出す前に選んだ値を入れ直す(StartRunBegin)。ここで戻しておかないと、最短走行の後に
+    // スラローム・スリップの試験を走らせたときに効いたまま残り、滑りの測り方が変わってしまう(2026-11-29)
+    App_SetLateralInTurn(false);
+
     switch (mode) {
         case MODE_SENSOR:
             TestMode_Run();
@@ -437,8 +444,8 @@ void ModeUI_Run(RobotMode mode) {
         case MODE_FAST_RUN:
             FastRun_Run();
             break;
-        case MODE_FAST_ALL:
-            FastAll_Run();
+        case MODE_FAST_TEST:
+            FastTest_Run();
             break;
         case MODE_PARTY:
             PartyMode_Run();

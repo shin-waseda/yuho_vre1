@@ -58,6 +58,7 @@ static volatile float s_lat_err_mm = 0.0f;
 static WallControl s_wall;
 static volatile bool s_wall_ctrl_on = false; // メインが書き、ISRが読む
 static volatile bool s_lat_ctrl_on = true;   // 横のずれの FB を使うか(メインが書き、ISRが読む)
+static volatile bool s_lat_in_turn = false;  // 横のずれの FB を曲線の最中も効かせるか(同じ。2026-11-29)
 static bool s_wall_active = false;           // 前のtickで横壁追従を動かしていたか
 static float s_wall_ofs_deg = 0.0f;          // 目標の向きに足す横壁追従のずらし[deg]
 // 補正で前後の位置を直した量の合計[mm](ログ用。メインも ISR も足す)
@@ -287,6 +288,10 @@ void App_SetWallControl(bool en) {
 
 void App_SetLateralControl(bool en) {
     s_lat_ctrl_on = en;
+}
+
+void App_SetLateralInTurn(bool en) {
+    s_lat_in_turn = en;
 }
 
 void App_SetSlipModel(bool en) {
@@ -694,7 +699,8 @@ void App_ControlTick(void) {
     }
 
     // ---- 横のずれ(目標の位置に対する推定の位置。目標の向きの左 +) ----
-    // 直進している間だけ、ずれを目標の向きのずらし Δθ にして返す(それ以外は 0 へ戻す)。Δθ は速さの上限つきで動かす
+    // 進んでいる間、ずれを目標の向きのずらし Δθ にして返す(それ以外は 0 へ戻す)。Δθ は速さの上限つきで動かす。
+    // 曲線(スラローム)の最中も効かせるかは App_SetLateralInTurn で選ぶ(選ばなければ、いままでどおり直進の間だけ。2026-11-29)
     float lat_err_mm;
     {
         float th_r = s_angle_ref_deg * DEG_TO_RAD;
@@ -708,8 +714,14 @@ void App_ControlTick(void) {
         }
         s_lat_err_mm = lat_err_mm;
         s_along_err_mm = -(ex * cosf(th_r) + ey * sinf(th_r)); // 前後のずれ(+ なら目標が前)。位置のループが使う
+        // 効かせる場面。曲線の最中も効かせると選んだときは、目標の速さが 0 でない間はいつも効かせる
+        // (超信地旋回は目標の速さが 0 なので入らない。止まって回るだけでは横のずれを直せないため)。
+        // 選んでいないときは、いままでどおり目標の角速度が 0 の間(moving_straight)だけ
+        bool lat_moving = (LATERAL_IN_TURN_ENABLE && s_lat_in_turn)
+                        ? (control_active && (s_target_mm_s > 0.0f))
+                        : moving_straight;
         float ofs_target = 0.0f;
-        if (LATERAL_CONTROL_ENABLE && s_lat_ctrl_on && moving_straight && !s_front_aligning) {
+        if (LATERAL_CONTROL_ENABLE && s_lat_ctrl_on && lat_moving && !s_front_aligning) {
             ofs_target = Clamp(-lat_err_mm / LATERAL_L_MM * RAD_TO_DEG, LATERAL_OFS_MAX_DEG);
         }
         float step = LATERAL_OFS_RATE_DPS * CONTROL_DT_S;
@@ -775,6 +787,8 @@ void App_ControlTick(void) {
     s_dbg.angle_deg = s_gyro_angle_deg;
     s_dbg.angle_ref_deg = s_angle_ref_deg;
     s_dbg.lat_err_mm = lat_err_mm;
+    s_dbg.along_err_mm = s_along_err_mm;
+    s_dbg.lat_ofs_deg = s_lat_ofs_deg;
     s_dbg.est_x_mm = s_est_x;
     s_dbg.est_y_mm = s_est_y;
     s_dbg.wall_ofs_deg = s_wall_ofs_deg;

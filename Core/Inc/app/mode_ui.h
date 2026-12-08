@@ -46,7 +46,9 @@ typedef enum {
     MODE_GYRO_SCALE_TEST, // ジャイロの倍率の試験(前の壁を見ながら左右に何回も回る)
     MODE_FRONT_WALL_TEST, // 前壁の物差しの試験(FW1 止めて測る / FW2 走って測る)
     MODE_SLIP_TURN_TEST,  // 小回りの滑りを止めて測る試験(T1 小回り 1 回 / T2 右 → 左)
-    MODE_FAST_ALL,        // 最短走行の制御全部乗せ(横壁追従・壁切れ補正・小回りの前壁補正・ゴールの前壁合わせ)
+    // 今回の試験(RUN の 5)。値を選ばず params.h の FAST_TEST_* で走るだけの枠。2026-11-30 にユーザーの依頼で
+    // 最短走行の制御全部乗せ(FAST_ALL)から作り替えた。番号は変えていないので、11-30 より前のログのこの番号は FAST_ALL
+    MODE_FAST_TEST,
     MODE_LAT_RULER_TEST,  // 横の物差しの試験(区画の中で横に 5mm ずつ寄って、止まって横のセンサーを読む。RUN の TEST の 6)
     MODE_DIAG_TEST,       // 斜めの旋回の試験(45°・135°・V90・柱を回る V90 を1つ走る。RUN の TEST の 7)
     MODE_PLAN_BENCH,      // 経路の計算時間の試験(モーターは動かさない。RUN の TEST の 8)

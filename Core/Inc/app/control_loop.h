@@ -67,6 +67,12 @@ void App_SetWallControl(bool en);
 // 探索で、横壁追従だけの走り方を作るのに使う(2026-11-05)。
 void App_SetLateralControl(bool en);
 
+// 横のずれの FB を曲線(スラローム)の最中も効かせるかどうか．起動時は false(いままでどおり直進の間だけ)．
+// true の間は，進んでいる間(目標の速さ > 0，前壁合わせでない)はいつも効かせる．超信地旋回は目標の速さが 0 なので，
+// どちらでも効かない(車輪が横に動けないので，止まって回るだけでは横のずれを直せない)．
+// 最短走行で LAT IN TURN を選んだときに true にする(2026-11-29)．params.h の LATERAL_IN_TURN_ENABLE が 0 なら効かない
+void App_SetLateralInTurn(bool en);
+
 // スリップのモデル(推定の位置に入れる β と、目標の向きに足す β)を使うかどうか。起動時は true。
 // false の間は K を 0 として扱い、機体は滑りを知らずに走る(SLIP の CAMERA で K を測るため。2026-11-20)。
 // 制御を止めている間に切り替える(走っている途中で変えると β が跳ぶ)。SLIP_ESTIMATION_ENABLE が 0 なら効かない
@@ -150,6 +156,11 @@ typedef struct {
     float angle_deg;        // ジャイロの積分角(起動からの累積)
     float angle_ref_deg;    // 目標の向き(angle_deg と同じ基準。止まってもリセットしない。横のずれのずらしは含まない)
     float lat_err_mm;       // 横のずれ[mm](目標の位置に対する推定の位置。目標の向きの左 +)
+    // 前後のずれ[mm](+ なら目標が前)と，横のずれの FB が目標の向きに足したずらし Δθ[deg](2026-11-29 に足した)．
+    // pos_corr は上限(POSITION_CORR_LIMIT_MM_S)で，lat_ofs は上限(LATERAL_OFS_MAX_DEG)とレート(LATERAL_OFS_RATE_DPS)で
+    // 張り付くので，そこに当たっているかを見るには元の値とずらしの両方が必要
+    float along_err_mm;
+    float lat_ofs_deg;
     // 補正を受けない推定の位置[mm](進んだ距離とジャイロの角度だけで積む。走りの始めの向きを +x、左を +y)。
     // 向きは angle_deg(補正は目標の向きを動かすだけで、ジャイロの角度は動かさない)
     float est_x_mm, est_y_mm;

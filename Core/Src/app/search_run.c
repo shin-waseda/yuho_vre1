@@ -66,16 +66,19 @@ static float s_search_v = SEARCH_V_MM_S; // 探索の直進の最高速度
 static float s_search_turn_v = SEARCH_V_MM_S; // 探索の小回り(スラローム)の速さ。境界ではいつもこの速さで走る
 static float s_search_accel = SEARCH_ACCEL_MM_S2; // 探索の直進の加速度・減速度(RUN の SEARCH で選ぶ)
 // 壁の補正のうち、どれを使うか(ビットの組み合わせ)。RUN の SEARCH の設定の最後で1つずつ選ぶ
-// (2026-11-05。ほかのモードは使わない。最短走行の制御全部乗せ(FastAll_Run)は CORR_ALL にする)。
+// (2026-11-05。最短走行(FastRun_Run)でも設定の最後に選ぶ。今回の試験(FastTest_Run)は params.h の FAST_TEST_* で決める)。
 // 補正の量はログの wall_ofs・corr_along の列とイベントに残る
 #define CORR_WALL   0x01u // 横壁追従
 #define CORR_EDGE   0x02u // 壁切れ補正
 #define CORR_SFRONT 0x04u // 小回りの前壁補正
 #define CORR_FALIGN 0x08u // 180° の前壁合わせ
 #define CORR_LAT_OFF 0x10u // エンコーダとジャイロで見た横のずれの FB を切る(横は横壁追従だけで決める)
+// 32(0x20)は 2026-11-06 に別の意味(小回りの手で足す調整を切る)で使い、search_0059 に残っているので、避けて 64 にした
+#define CORR_LAT_TURN 0x40u // 横のずれの FB を曲線(スラローム)の最中も効かせる(2026-11-29。最短走行で選ぶ)
+// 壁の補正だけ。CORR_LAT_OFF・CORR_LAT_TURN は壁を使わないので、入れると制御全部乗せの走りになってしまうため外す
 #define CORR_ALL (CORR_WALL | CORR_EDGE | CORR_SFRONT | CORR_FALIGN) // 横のずれの FB は入れたまま
 static uint8_t s_search_corr = 0u;
-// 最短走行で s_search_corr の補正を使うか(FastAll_Run のときだけ true。探索の既知の区間をまとめて走る所は使わない)
+// 最短走行で s_search_corr の壁の補正を使うか(どれかを選んだときだけ true。探索の既知の区間をまとめて走る所は使わない)
 static bool s_fast_all = false;
 // 探索の地図と行き先(RUN の SEARCH で選ぶ。ほかのモードは初期化・往復のまま)
 typedef enum { SEARCH_MAP_NEW = 1, SEARCH_MAP_CONTINUE = 2 } SearchMapMode;           // 初期化 / flash の地図に重ねる
@@ -669,6 +672,7 @@ static void StartRunBegin(DrivePos *dp) {
     App_SetPositionHold(true);
     App_SetWallControl(false); // 横壁追従を使うのは、壁の補正を選んだときの境界から境界への直進の間だけ
     App_SetLateralControl(!(s_search_corr & CORR_LAT_OFF)); // 探索で切ると選んだときだけ切る(ほかの走りは使う)
+    App_SetLateralInTurn((s_search_corr & CORR_LAT_TURN) != 0u); // 最短走行で選んだときだけ、曲線の最中も効かせる
     Logger_Start(); // ここから記録(手かざしで始めた走りの始まり)
     Ev(LOG_EV_MODE, (float)ModeUI_CurrentMode(), 0.0f, 0.0f, 0.0f, 0.0f);
     Ev(LOG_EV_RUN_TYPE, s_run_type, s_run_kind, 0.0f, 0.0f, 0.0f);
@@ -1324,6 +1328,20 @@ static void RouteEnd(MazePos *pos, Direction *heading) {
 }
 
 // 最短走行のゴールの真ん中で 180°。制御全部乗せのときは、地図で分かっている壁(未知の壁は「ない」)で前壁合わせをする
+// ---- 走り終わりから帰り道までを、壁の補正を全部入れた探索と同じ状態にする(今回の試験 FastTest_Run。2026-11-30)----
+// 行きの最短走行は試験の条件(壁の補正なし、曲線の最中の横のずれの FB の ON / OFF)で走り、ゴールの 180° と帰り道だけ
+// 全部乗せにする。s_fast_all が false だとゴールの 180° が TurnBackNoWalls(壁を使わない)になり、前壁合わせが
+// 効かないので向きを保証できない(ユーザーの指摘)。
+// ここで s_search_corr を書き換えると、帰り道の StartRunBegin がそれを読むので、帰り道も全部乗せになる。
+static bool s_corr_all_after_goal = false;
+
+static void SetCorrAllForReturn(void) {
+    s_search_corr = CORR_ALL;
+    s_fast_all = true;           // ゴールの 180° で地図の壁を使う(TurnBackAtGoal → TurnBack)
+    App_SetLateralInTurn(false); // 曲線の最中の横のずれの FB は行きだけの条件。探索と同じ状態に戻す
+    printf("return: corr all (wall / edge / slalom front / front align), lat in turn OFF\r\n");
+}
+
 static bool TurnBackAtGoal(DrivePos *dp) {
     if (!s_fast_all) return TurnBackNoWalls(dp);
     MazePos pos;
@@ -1341,6 +1359,7 @@ static bool RunFastSlalom(const RunList *list) {
     if (ok) {
         dp.ref_mm = ref;
         dp.at_center = true;
+        if (s_corr_all_after_goal) SetCorrAllForReturn(); // 今回の試験: ここから先は全部乗せ(2026-11-30)
         ok = TurnBackAtGoal(&dp); // ゴールの真ん中で 180°
     }
     if (ok) {
@@ -1497,9 +1516,11 @@ void FastRun_Run(void) {
                                                (uint8_t)(sizeof(kFastLarge180Speeds) / sizeof(kFastLarge180Speeds[0])),
                                                FAST_LARGE180_V_MM_S);
     }
-    // 速さを選び終えたらピピピと鳴らし、続けて壁の補正を1つずつ選ぶ(回さずに決めると補正なし、横のずれの FB は ON)。
+    // 速さを選び終えたらピピピと鳴らし、続けて壁の補正を1つずつ選ぶ(回さずに決めると補正なし、横のずれの FB は ON、
+    // 曲線の最中の横のずれの FB は OFF)。
     // どれかを入れたら制御全部乗せ(s_fast_all)の走りで、選んだものだけを使う(2026-11-21。ユーザーの依頼)。
-    // FAST_ALL(FastAll_Run)から来たときは全部入れてあるので選ばない
+    // 呼ぶ前に s_fast_all が立っている(壁の補正を呼ぶ側で決めてある)ときは選ばない。
+    // 2026-11-07〜11-30 は制御全部乗せ(FAST_ALL)がこの道を通っていた
     if (!s_fast_all) {
         static const float kTwo[] = { 1.0f, 2.0f };
         Sound_Ready();
@@ -1510,14 +1531,20 @@ void FastRun_Run(void) {
         if (ModeUI_SelectValue("SLALOM FRONT(1 OFF 2 ON)", "", kTwo, 2u, 1.0f) == 2.0f) s_search_corr |= CORR_SFRONT;
         if (ModeUI_SelectValue("TURN BACK ALIGN(1 OFF 2 ON)", "", kTwo, 2u, 1.0f) == 2.0f) s_search_corr |= CORR_FALIGN;
         if (ModeUI_SelectValue("LAT FB(1 ON 2 OFF)", "", kTwo, 2u, 1.0f) == 2.0f) s_search_corr |= CORR_LAT_OFF;
+        // 横のずれの FB を使うときだけ、曲線の最中も効かせるかを選ぶ(2026-11-29。回さずに決めると直進の間だけ)
+        if (!(s_search_corr & CORR_LAT_OFF)
+            && ModeUI_SelectValue("LAT IN TURN(1 OFF 2 ON)", "", kTwo, 2u, 1.0f) == 2.0f) {
+            s_search_corr |= CORR_LAT_TURN;
+        }
         s_fast_all = (s_search_corr & CORR_ALL) != 0u;
     }
     printf("FAST RUN: v=%.0f mm/s accel=%.0f decel=%.0f, small turn %.0f mm/s, large90 %.0f, large180 %.0f mm/s\r\n",
            s_fast_v, s_fast_accel, FastDecel(), s_fast_small_v, s_fast_large90_v, s_fast_large180_v);
-    printf("FAST RUN: corr wall %s edge %s slalom-front %s turn-back-align %s, lateral FB %s\r\n",
+    printf("FAST RUN: corr wall %s edge %s slalom-front %s turn-back-align %s, lateral FB %s (in turn %s)\r\n",
            (s_search_corr & CORR_WALL) ? "ON" : "OFF", (s_search_corr & CORR_EDGE) ? "ON" : "OFF",
            (s_search_corr & CORR_SFRONT) ? "ON" : "OFF", (s_search_corr & CORR_FALIGN) ? "ON" : "OFF",
-           (s_search_corr & CORR_LAT_OFF) ? "OFF" : "ON");
+           (s_search_corr & CORR_LAT_OFF) ? "OFF" : "ON",
+           (s_search_corr & CORR_LAT_TURN) ? "ON" : "OFF");
     PrintSettings(goals, goal_count);
 
     if (FailSafe_IsTripped()) FailSafe_Halt(); // 起動時の低電圧など
@@ -1703,19 +1730,6 @@ void PlanBench_Run(void) {
         if (FailSafe_IsTripped()) FailSafe_Halt();
         Timer_DelayMs(10);
     }
-}
-
-// ---- 最短走行の制御全部乗せ(RUN の FAST_ALL)----
-// 探索で選べる壁の補正(横壁追従・壁切れ補正・小回りの前壁補正・180° の前壁合わせ)を全部入れて、FastRun_Run と同じく走る。
-// 横のずれの FB も入れたまま。どれを使ったかは、ログの MODE(FAST_ALL)で分かる
-void FastAll_Run(void) {
-    s_fast_all = true;
-    s_search_corr = CORR_ALL;
-    printf("FAST ALL: wall %s, edge %s, slalom front (small turns) %s, turn back align at the goal %s, lateral FB %s\r\n",
-           (s_search_corr & CORR_WALL) ? "ON" : "OFF", (s_search_corr & CORR_EDGE) ? "ON" : "OFF",
-           (s_search_corr & CORR_SFRONT) ? "ON" : "OFF", (s_search_corr & CORR_FALIGN) ? "ON" : "OFF",
-           (s_search_corr & CORR_LAT_OFF) ? "OFF" : "ON");
-    FastRun_Run();
 }
 
 // ---- 最短走行の後の帰り道 ----
@@ -2096,6 +2110,63 @@ void FastBands_Run(void) {
     }
     printf("FAST BANDS: all done\r\n");
     FastSweepHalt("all done", s_band_no);
+}
+
+// ---- 今回の試験(RUN の 5 FAST_TEST)----
+// 値を選ばずに、params.h の FAST_TEST_* で走るだけの枠。今試したいことに合わせて中身を書き換えて使う
+// (2026-11-30 にユーザーの依頼で、最短走行の制御全部乗せ(FAST_ALL)から作り替えた。全部乗せは RUN の FAST で
+// WALL / EDGE / SLALOM FRONT / TURN BACK ALIGN を全部 ON にすれば同じ)。
+// いまの中身: 横のずれの FB を曲線の最中も効かせる(LAT IN TURN)の OFF と ON を続けて走って比べる。
+// 1回の手かざしで、1本ごとにゴールからスタートへ自分で戻る(FastRunAndReturn)。止まり方・LED は FAST_SWEEP と同じ。
+// 選んだ設定は走りごとに s_search_corr へ入れるので、ログのイベント(LOG_EV_FAST_LARGE の c)で ON / OFF が分かる。
+// 試験の条件で走るのは行き(最短走行)だけ。ゴールの 180° と帰り道は、壁の補正を全部入れた探索と同じ状態にする
+// (s_corr_all_after_goal → SetCorrAllForReturn)。壁を使わないと 180° の向きを保証できないため(2026-11-30)。
+_Static_assert(FAST_TEST_TYPE == 1 || FAST_TEST_TYPE == 2, "FAST_TEST_TYPE must be 1 (SMALL) or 2 (LARGE)");
+
+void FastTest_Run(void) {
+    const MazePos *goals;
+    uint8_t goal_count = GetGoals(&goals);
+    const uint8_t runs = FAST_TEST_LAT_IN_TURN_BOTH ? 2u : 1u;
+    const uint16_t total = (uint16_t)(runs * FAST_TEST_REPEAT);
+    s_corr_all_after_goal = true; // ゴールの 180° と帰り道は、壁の補正を全部入れた探索と同じ状態にする
+    s_fast_v = FAST_TEST_V_MM_S;
+    s_fast_accel = FAST_TEST_ACCEL_MM_S2;
+    s_fast_decel = FAST_TEST_DECEL_MM_S2;
+    s_fast_small_v = FAST_TEST_SMALL_V_MM_S;
+    printf("FAST TEST: v=%.0f accel %.0f decel %.0f small %.0f %s, wall corr 0x%02X, lat in turn %s, x%u = %u runs\r\n",
+           s_fast_v, s_fast_accel, FastDecel(), s_fast_small_v, (FAST_TEST_TYPE == 2) ? "LARGE" : "SMALL",
+           (unsigned)FAST_TEST_WALL_CORR,
+           FAST_TEST_LAT_IN_TURN_BOTH ? "OFF then ON" : (FAST_TEST_LAT_IN_TURN ? "ON" : "OFF"),
+           (unsigned)FAST_TEST_REPEAT, (unsigned)total);
+    PrintSettings(goals, goal_count);
+    if (FailSafe_IsTripped()) FailSafe_Halt();
+    // 地図があるかを先に確かめる(なければ走らずに止まる)
+    if (!PrepareFastRoute(goals, goal_count)) FastSweepHalt("no map / no route", 0);
+
+    printf("put in the start cell (facing north). hand: START\r\n");
+    Indicator_ClearNumber();
+    while (ModeUI_WaitHandStartOrClick()) {
+        // 最初の1回だけ手かざしで始める(あとは置き直さずに続ける)。クリックは無視する
+    }
+
+    uint16_t no = 0;
+    for (uint8_t rep = 0; rep < FAST_TEST_REPEAT; rep++) {
+        for (uint8_t i = 0; i < runs; i++) {
+            bool in_turn = FAST_TEST_LAT_IN_TURN_BOTH ? (i == 1u) : (FAST_TEST_LAT_IN_TURN != 0);
+            no++;
+            Timer_DelayMs(LONG_LOG_PAUSE_MS);
+            float vbat = FailSafe_GetFilteredVoltage();
+            printf("---- FAST TEST #%u/%u: lat in turn %s, vbat %.2f V\r\n", no, total, in_turn ? "ON" : "OFF", vbat);
+            if (vbat < LONG_LOG_MIN_VBAT_V) FastSweepHalt("low battery", no);
+            // 行き(最短走行)の条件。帰り道は SetCorrAllForReturn が全部乗せに切り替えるので、走りごとに入れ直す
+            s_search_corr = (uint8_t)(FAST_TEST_WALL_CORR | (in_turn ? CORR_LAT_TURN : 0u));
+            s_fast_all = (FAST_TEST_WALL_CORR != 0);
+            const char *why = NULL;
+            if (!FastRunAndReturn((uint8_t)FAST_TEST_TYPE, goals, goal_count, false, &why)) FastSweepHalt(why, no);
+        }
+    }
+    printf("FAST TEST: all done\r\n");
+    FastSweepHalt("all done", no);
 }
 
 // ---- 自立賞(RUN の AUTO)----
