@@ -1134,11 +1134,47 @@ typedef RunTurnSpec FastTurn;
 
 static FastTurn s_fast_turn[RUN_TYPE_COUNT];
 
+// 旋回の速さを指令ごとに決める(2026-12-01)。種類ごとの速さ(s_fast_turn[type].v_mm_s)のままでは前後の加減速が
+// 入りきらない旋回を、やめる代わりにその所だけ遅くする(logic/maze/run_path の RunList_OptimizeTurnSpeeds。
+// 速さは種類ごとの速さ以下で、入りきる範囲で一番速い値になる)。曲がる軌跡は変えない(角速度は速さに比例、
+// 角加速度は2乗に比例。RunType_TurnSpecAt)。
+// これで「斜めの入り・出が速くて減速が入りきらない」所をやめずに済むので、斜めの区間が増えて速くなる
+// (経路を作る所も RunPath_FromRouteOpt にしてある。小回り・大回りだけの経路は変わらない)。
+// 効き目は速さによる。いまの既定(v 800・加速度 2000・小回り 500・大回り 600 / 500)では、斜めの旋回の前後の
+// オフセットが長い(45° の前が 97mm)ので遅くする旋回が1つも出ず、経路も時間も変わらない。速さを上げると効く
+// (54 迷路の見積もりで v2000・加速度 3000・小回り 750・大回り 1200 / 900 だと 13.742 → 13.582 s。
+//  maze_sim の理想の形(円弧だけ・オフセット 0・45° が 1100mm/s)だと 14.491 → 13.502 s)。
+// FAST RUN の TURN V で切り替える(FIX にすると 2026-12-01 より前と同じ)。
+static float s_fast_v_turn[RUN_LIST_MAX]; // 指令ごとの旋回の速さ[mm/s](旋回でない指令は0)
+// 旋回の速さを指令ごとに決めるか。FAST RUN の TURN V で決める(回さずに決めると ON)。
+// ほかのモード(FAST_SWEEP・FAST_BANDS・FAST_TEST・長い走行・自動)は、条件を変えないために常に種類ごとの速さのまま
+static bool s_fast_opt_v = false;
+static RunProfile s_fast_prof;            // 経路を作ったときの速さ(走る前に旋回の速さを決め直すのに使う)
+
+// 指令の列の旋回の速さを指令ごとに決めて返す(種類ごとの速さのままにするときは NULL)。
+// 遅くしても加減速が入りきらない旋回があれば、今までどおり種類ごとの速さで走る(見積もりで accel! と出る)
+static const float *FastTurnSpeeds(const RunList *list) {
+    if (!s_fast_opt_v) return NULL;
+    if (!RunList_OptimizeTurnSpeeds(list, &s_fast_prof, 0.0f, 0.0f, s_fast_v_turn)) return NULL;
+    return s_fast_v_turn;
+}
+
+// 指令iの旋回の動き。v_turn があってその速さが種類ごとの速さより遅いときは、軌跡を変えずにその速さにした形(*buf)
+static const FastTurn *TurnSpecAt(const RunList *list, uint16_t i, const float *v_turn, FastTurn *buf) {
+    RunType type = (RunType)list->items[i].type;
+    if (v_turn != NULL && v_turn[i] > 0.0f && v_turn[i] < s_fast_turn[type].v_mm_s - 1.0f
+        && RunType_TurnSpecAt(type, v_turn[i], buf)) {
+        return buf;
+    }
+    return &s_fast_turn[type];
+}
+
 // 旋回の形を計算し、経路の計算に使う RunProfile も作る(計算は logic の RunProfile_ForSpeeds。maze_sim と同じ)
 static RunProfile ComputeFastTurns(void) {
     RunProfile prof = RunProfile_ForSpeedsLarge(s_fast_v, s_fast_accel, s_fast_small_v, s_fast_large90_v,
                                                 s_fast_large180_v, s_fast_turn);
     prof.decel = FastDecel(); // 速度帯で減速度を決めたとき(FAST_BANDS)も、経路の時間の計算を走りに合わせる
+    s_fast_prof = prof;       // 走る前に旋回の速さを決め直すときに使う
 
     static const RunType kTurns[] = { RUN_SMALL90_R, RUN_LARGE90_R, RUN_LARGE180_R, RUN_D45IN_R, RUN_D45OUT_R,
                                       RUN_D135IN_R, RUN_D135OUT_R, RUN_DV90_R, RUN_DV90P_R };
@@ -1153,11 +1189,13 @@ static RunProfile ComputeFastTurns(void) {
     return prof;
 }
 
-// 次の指令が旋回ならその速さ、そうでなければ(STOP)0
-static float NextTurnSpeed(const RunList *list, uint16_t i) {
+// 次の指令が旋回ならその速さ(v_turn があれば指令ごとの速さ)、そうでなければ(STOP)0
+static float NextTurnSpeed(const RunList *list, uint16_t i, const float *v_turn) {
     if (i + 1 >= list->count) return 0.0f;
     RunType next = (RunType)list->items[i + 1].type;
-    return RunType_IsTurn(next) ? s_fast_turn[next].v_mm_s : 0.0f;
+    if (!RunType_IsTurn(next)) return 0.0f;
+    if (v_turn != NULL && v_turn[i + 1] > 0.0f) return v_turn[i + 1];
+    return s_fast_turn[next].v_mm_s;
 }
 
 // 最短走行の直進。目標の距離が end になるまで走る(v_exit の速さで着く。0 なら止まる)。
@@ -1220,11 +1258,12 @@ static bool FastStraightAll(float from, bool from_center, float *end, bool end_c
 // 制御全部乗せで次の指令が小回りのとき、今の指令の終わりのこれだけ手前で待つのをやめる。小回りの前壁補正の範囲は
 // 曲がり始めの SLALOM_FRONT_WINDOW_MM 手前からなので、そこで前の壁を見て、範囲の始まりから使えるようにする
 // (探索は境界の SEARCH_WALL_READ_BEFORE_MM 手前で壁を読むので、もともと範囲の手前にいる)
-static float FrontWindowBefore(const RunList *list, uint16_t i) {
+static float FrontWindowBefore(const RunList *list, uint16_t i, const float *v_turn) {
     if (!s_fast_all || !(s_search_corr & CORR_SFRONT) || i + 1u >= list->count) return 0.0f;
     RunType next = (RunType)list->items[i + 1u].type;
     if (next != RUN_SMALL90_R && next != RUN_SMALL90_L) return 0.0f; // 小回りだけ(大回り・斜めは前壁補正を使わない)
-    float b = SLALOM_FRONT_WINDOW_MM - s_fast_turn[next].pre_mm;
+    FastTurn buf;
+    float b = SLALOM_FRONT_WINDOW_MM - TurnSpecAt(list, (uint16_t)(i + 1u), v_turn, &buf)->pre_mm;
     return (b > 0.0f) ? b : 0.0f;
 }
 
@@ -1251,16 +1290,20 @@ static float TurnKindCode(RunType type) {
     }
 }
 
+// v_turn: 指令ごとの旋回の速さ[mm/s](RUN_LIST_MAX 個。NULL なら種類ごとの速さ s_fast_turn[type].v_mm_s)。
+//   遅い速さの指令は、曲がる軌跡を変えずにその速さの形で走る(RunType_TurnSpecAt。前後のオフセットもその速さの値)。
 // v_final: 最後の直進(次が STOP)の終わりの速さ。0 なら止まる(最短走行)。探索の既知の区間では、スラロームの速さで
 //   走り続けたまま次の区画へ入る。end_before: そのとき、最後の直進の終わりのこれだけ手前で待つのをやめる
 //   (探索で壁を境界の手前で読むため。その所までに v_final にする)。*ref_mm は終わり(境界)の位置になる。
 // スタートは区画の中心。
 // 制御全部乗せ(s_fast_all)のときは、直進で横壁追従・壁切れ補正、前に壁がある小回りで前壁補正を使う。
-static bool RunList_Drive(const RunList *list, float *ref_mm, float v_final, float end_before) {
+static bool RunList_Drive(const RunList *list, float *ref_mm, float v_final, float end_before,
+                          const float *v_turn) {
     bool at_center = true; // 今の指令の始まりが区画の中心か(小回りは境界から境界、大回りは中心から中心)
     for (uint16_t i = 0; i < list->count; i++) {
         RunType type = (RunType)list->items[i].type;
-        Ev(LOG_EV_RUN_CMD, (float)i, (float)type, (float)list->items[i].halves, 0.0f, 0.0f);
+        Ev(LOG_EV_RUN_CMD, (float)i, (float)type, (float)list->items[i].halves,
+           (v_turn != NULL) ? v_turn[i] : 0.0f, 0.0f);
         if (type == RUN_STOP) break;
 
         if (type == RUN_STRAIGHT || type == RUN_DIAG) {
@@ -1273,10 +1316,10 @@ static bool RunList_Drive(const RunList *list, float *ref_mm, float v_final, flo
             if (last && v_final > 0.0f) {
                 if (!FastStraightTo(end - end_before, v_final)) return false;
             } else if (s_fast_all && !diag) {
-                if (!FastStraightAll(*ref_mm, at_center, &end, end_center, FrontWindowBefore(list, i),
-                                     NextTurnSpeed(list, i))) return false;
+                if (!FastStraightAll(*ref_mm, at_center, &end, end_center, FrontWindowBefore(list, i, v_turn),
+                                     NextTurnSpeed(list, i, v_turn))) return false;
             } else {
-                if (!FastStraightTo(end, NextTurnSpeed(list, i))) return false;
+                if (!FastStraightTo(end, NextTurnSpeed(list, i, v_turn))) return false;
             }
             *ref_mm = end;
             at_center = end_center;
@@ -1284,7 +1327,8 @@ static bool RunList_Drive(const RunList *list, float *ref_mm, float v_final, flo
         }
 
         // 旋回: 前のオフセット → 曲がる → 後ろのオフセット(どれも旋回の速さで)
-        const FastTurn *t = &s_fast_turn[type];
+        FastTurn spec;
+        const FastTurn *t = TurnSpecAt(list, i, v_turn, &spec);
         float deg = RunType_TurnDeg(type); // 時計回りが正(斜めは 45・135 も)
         Ev(LOG_EV_TURN_KIND, TurnKindCode(type), (deg > 0.0f) ? 1.0f : 0.0f, t->pre_mm, t->post_mm, 0.0f);
         float start = *ref_mm + t->pre_mm;
@@ -1304,7 +1348,7 @@ static bool RunList_Drive(const RunList *list, float *ref_mm, float v_final, flo
         if (!WaitMotionDone()) return false;
         *ref_mm = App_GetTargetDistance() + t->post_mm;
         StartStraightToV(*ref_mm, t->v_mm_s, t->v_mm_s, s_fast_accel);
-        if (!WaitTargetDistance(*ref_mm - FrontWindowBefore(list, i))) return false;
+        if (!WaitTargetDistance(*ref_mm - FrontWindowBefore(list, i, v_turn))) return false;
         at_center = RunType_IsLarge(type);
     }
     return true;
@@ -1351,11 +1395,11 @@ static bool TurnBackAtGoal(DrivePos *dp) {
 }
 
 // スラロームの指令の列で走る(スタートの真ん中 → ゴールの真ん中で止まって 180°)。打ち切ったら false。
-static bool RunFastSlalom(const RunList *list) {
+static bool RunFastSlalom(const RunList *list, const float *v_turn) {
     DrivePos dp;
     if (!StartRun(&dp)) return false;
     float ref = dp.ref_mm;
-    bool ok = RunList_Drive(list, &ref, 0.0f, 0.0f);
+    bool ok = RunList_Drive(list, &ref, 0.0f, 0.0f, v_turn);
     if (ok) {
         dp.ref_mm = ref;
         dp.at_center = true;
@@ -1376,16 +1420,31 @@ static bool RunFastSlalom(const RunList *list) {
     return ok;
 }
 
-// 指令の列と見積もりの時間を出し、見積もりの時間[s]を返す(経路がなければ 0)
-static float PrintRunList(const char *name, const RunList *list, bool ok, const RunProfile *prof) {
+// 指令の列と見積もりの時間を出し、見積もりの時間[s]を返す(経路がなければ 0)。
+// v_turn(指令ごとの旋回の速さ)があれば、その速さで数え、種類ごとの速さより遅くした旋回の数も出す
+static float PrintRunList(const char *name, const RunList *list, bool ok, const RunProfile *prof,
+                          const float *v_turn) {
     if (!ok) {
         printf("[%s] no route\r\n", name);
         return 0.0f;
     }
     float total = 0.0f;
     uint16_t bad = 0;
-    bool fits = RunList_EstimateTime(list, prof, &total, NULL, &bad);
-    printf("[%s] %.3f s%s\r\n", name, total, fits ? "" : " (accel!)");
+    bool fits = RunList_EstimateTimeSpeeds(list, prof, 0.0f, 0.0f, v_turn, &total, NULL, &bad);
+    uint16_t slowed = 0;
+    float v_min = 0.0f;
+    if (v_turn != NULL) {
+        for (uint16_t i = 0; i < list->count; i++) {
+            RunType t = (RunType)list->items[i].type;
+            if (!RunType_IsTurn(t) || RunType_IsPivot(t) || v_turn[i] <= 0.0f) continue;
+            if (v_turn[i] >= s_fast_turn[t].v_mm_s - 1.0f) continue;
+            if (slowed == 0 || v_turn[i] < v_min) v_min = v_turn[i];
+            slowed++;
+        }
+    }
+    printf("[%s] %.3f s%s", name, total, fits ? "" : " (accel!)");
+    if (slowed > 0) printf(", %u turns slowed (min %.0f mm/s)", (unsigned)slowed, v_min);
+    printf("\r\n");
     RunList_Print(list);
     return total;
 }
@@ -1465,20 +1524,24 @@ static bool PrepareFastRoute(const MazePos *goals, uint8_t goal_count) {
     CommandList_Print(&s_route);
 
     RunProfile prof = ComputeFastTurns();
-    s_run_small_ok = RunPath_FromRoute(&s_route, &prof, false, &s_run_small);
-    s_run_large_ok = RunPath_FromRoute(&s_route, &prof, true, &s_run_large);
-    s_route_est_by_type[1] = PrintRunList("small", &s_run_small, s_run_small_ok, &prof);
-    s_route_est_by_type[2] = PrintRunList("large", &s_run_large, s_run_large_ok, &prof);
+    // 旋回の速さを指令ごとに決めながら作る(s_fast_opt_v。種類ごとの速さのままでは加減速が入りきらない
+    // 斜め・大回りを、やめる代わりに遅くして使う)。s_fast_v_turn はここでは見積もりの表示にだけ使い、
+    // 走る前に FastTurnSpeeds で選んだ列のぶんを決め直す(同じ列からは同じ速さになる)
+    float *vt = s_fast_opt_v ? s_fast_v_turn : NULL;
+    s_run_small_ok = RunPath_FromRouteOpt(&s_route, &prof, false, false, vt, &s_run_small);
+    s_route_est_by_type[1] = PrintRunList("small", &s_run_small, s_run_small_ok, &prof, vt);
+    s_run_large_ok = RunPath_FromRouteOpt(&s_route, &prof, true, false, vt, &s_run_large);
+    s_route_est_by_type[2] = PrintRunList("large", &s_run_large, s_run_large_ok, &prof, vt);
 
     // 斜め: 斜めのコストの区画の経路を選び直し、大回りと斜めに置き換える(maze_sim の turn = diag と同じ)
     DiagRoute_Compute(&s_diag_solver, &s_map, WALL_VIEW_KNOWN, NULL, MAZE_COST_DIAG_CELL_X10, goals, goal_count);
     s_run_diag_ok = DiagRoute_BuildRoute(&s_diag_solver, start, DIR_NORTH, &s_diag_route) &&
-                    RunPath_FromRouteEx(&s_diag_route, &prof, true, true, &s_run_diag);
+                    RunPath_FromRouteOpt(&s_diag_route, &prof, true, true, vt, &s_run_diag);
     if (s_run_diag_ok) {
         printf("diag route (cost x10 %u):\r\n", (unsigned)DiagRoute_Cost(&s_diag_solver, start, DIR_NORTH));
         CommandList_Print(&s_diag_route);
     }
-    s_route_est_by_type[3] = PrintRunList("diag", &s_run_diag, s_run_diag_ok, &prof);
+    s_route_est_by_type[3] = PrintRunList("diag", &s_run_diag, s_run_diag_ok, &prof, vt);
     return true;
 }
 
@@ -1516,6 +1579,13 @@ void FastRun_Run(void) {
                                                (uint8_t)(sizeof(kFastLarge180Speeds) / sizeof(kFastLarge180Speeds[0])),
                                                FAST_LARGE180_V_MM_S);
     }
+    // 旋回の速さを指令ごとに決めるか(2026-12-01。回さずに決めると OPT = 指令ごと)。
+    // FIX にすると種類ごとの速さだけで経路を作って走る(2026-12-01 より前と同じ)。超信地旋回(PIVOT)では使わない
+    s_fast_opt_v = false;
+    if (type != 0u) {
+        static const float kOptFix[] = { 1.0f, 2.0f };
+        s_fast_opt_v = (ModeUI_SelectValue("TURN V(1 OPT 2 FIX)", "", kOptFix, 2u, 1.0f) == 1.0f);
+    }
     // 速さを選び終えたらピピピと鳴らし、続けて壁の補正を1つずつ選ぶ(回さずに決めると補正なし、横のずれの FB は ON、
     // 曲線の最中の横のずれの FB は OFF)。
     // どれかを入れたら制御全部乗せ(s_fast_all)の走りで、選んだものだけを使う(2026-11-21。ユーザーの依頼)。
@@ -1540,6 +1610,7 @@ void FastRun_Run(void) {
     }
     printf("FAST RUN: v=%.0f mm/s accel=%.0f decel=%.0f, small turn %.0f mm/s, large90 %.0f, large180 %.0f mm/s\r\n",
            s_fast_v, s_fast_accel, FastDecel(), s_fast_small_v, s_fast_large90_v, s_fast_large180_v);
+    printf("FAST RUN: turn speed %s\r\n", s_fast_opt_v ? "per command (OPT)" : "per type (FIX)");
     printf("FAST RUN: corr wall %s edge %s slalom-front %s turn-back-align %s, lateral FB %s (in turn %s)\r\n",
            (s_search_corr & CORR_WALL) ? "ON" : "OFF", (s_search_corr & CORR_EDGE) ? "ON" : "OFF",
            (s_search_corr & CORR_SFRONT) ? "ON" : "OFF", (s_search_corr & CORR_FALIGN) ? "ON" : "OFF",
@@ -1579,10 +1650,8 @@ void FastRun_Run(void) {
                       : (type == 2) ? s_run_large.count : s_run_diag.count;
         s_route_est = s_route_est_by_type[type];
         PrepareStart("fast");
-        bool done = (type == 0) ? RunFast()
-                  : (type == 1) ? RunFastSlalom(&s_run_small)
-                  : (type == 2) ? RunFastSlalom(&s_run_large)
-                                : RunFastSlalom(&s_run_diag);
+        const RunList *list = (type == 1) ? &s_run_small : (type == 2) ? &s_run_large : &s_run_diag;
+        bool done = (type == 0) ? RunFast() : RunFastSlalom(list, FastTurnSpeeds(list));
         LogMap(); // 走った地図(flash から読んだもの)
         EndRunLog();
         printf("fast run (%s) %s\r\n", kTypes[type], done ? "finished" : "stopped");
@@ -1652,7 +1721,7 @@ void DiagTest_Run(void) {
     }
     printf("DIAG TEST %s %s: v=%.0f accel=%.0f. area (cells, %s): %s\r\n", kNames[pattern], right ? "RIGHT" : "LEFT",
            s_fast_v, s_fast_accel, right ? "x to the east" : "x to the west", kAreas[pattern]);
-    float est = PrintRunList("diag test", &s_run_diag, true, &prof);
+    float est = PrintRunList("diag test", &s_run_diag, true, &prof, NULL);
     while (1) {
         printf("put in the cell (0,0) facing north (hand: START)\r\n");
         Indicator_ClearNumber();
@@ -1668,7 +1737,7 @@ void DiagTest_Run(void) {
         if (done) {
             Ev(LOG_EV_DIAG_TEST, (float)pattern, right ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
             float ref = dp.ref_mm;
-            done = RunList_Drive(&s_run_diag, &ref, 0.0f, 0.0f);
+            done = RunList_Drive(&s_run_diag, &ref, 0.0f, 0.0f, NULL); // 試験は種類ごとの速さで走る
         }
         if (!done) {
             Ev(LOG_EV_TIMEOUT, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f);
@@ -1778,7 +1847,7 @@ static bool FastRunAndReturn(uint8_t type, const MazePos *goals, uint8_t goal_co
     printf("fast: v=%.0f accel %.0f decel %.0f small turn %.0f mm/s, %s\r\n", s_fast_v, s_fast_accel, FastDecel(),
            s_fast_small_v, (type == 1u) ? "SMALL" : "LARGE");
     PrepareStart("fast");
-    bool done = RunFastSlalom(list);
+    bool done = RunFastSlalom(list, FastTurnSpeeds(list));
     LogMap();
     EndRunLog();
     if (!done) {
@@ -2273,7 +2342,8 @@ static bool TryKnownRun(DrivePos *dp, MazePos c0, Direction h0, WallObservation 
     *used = true;
     Ev(LOG_EV_KNOWN_RUN, (float)(m + 1u), (float)s_known_list.count, use_large ? 1.0f : 0.0f, (float)e.x, (float)e.y);
     float ref = dp->ref_mm - HALF_SECTION_MM; // P(C0 の1つ手前の区画)の真ん中
-    if (!RunList_Drive(&s_known_list, &ref, s_search_turn_v, SEARCH_WALL_READ_BEFORE_MM)) return false;
+    // 探索の既知の区間は種類ごとの速さのまま(速さを変えると壁の読み方・ログの条件が探索と変わる)
+    if (!RunList_Drive(&s_known_list, &ref, s_search_turn_v, SEARCH_WALL_READ_BEFORE_MM, NULL)) return false;
     dp->ref_mm = ref; // E の入口の境界
     dp->at_center = false;
     s_planner.pos = e;

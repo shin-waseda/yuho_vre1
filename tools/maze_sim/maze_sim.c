@@ -18,6 +18,7 @@
 //   --search V,TV,ACCEL      探索の速さ: 直進の最高速度・小回りの速さ・加速度[mm/s, mm/s, mm/s²](既定は params.h)
 //   --run VMAX,ACCEL,SMALL90,LARGE90,LARGE180  最短走行の速さ(既定は params.h の RUN_*)
 //   --full-diag              全面探索で確かめる最短経路を、斜めのコスト(--diag-cost)で選ぶ(遠回りの長い斜めも見に行く)
+//   --fix-turn-v             最短走行の旋回の速さを、種類ごとの1つだけにする(既定は指令ごとに決める。RunPath_FromRouteOpt)
 //   --diag-cost N            斜めの経路を選ぶときの、ジグザグを続ける1区画のコスト(直進の1区画を 10 とした値。既定は params.h の MAZE_COST_DIAG_CELL_X10)
 //   --verbose                1区画ごとに地図を表示する
 //   --sizes                  構造体の大きさを表示して終わる
@@ -67,6 +68,8 @@ static TimeSolver s_time_solver;
 static CommandList s_run_route; // 最短走行の指令を区画の経路に戻したもの(壁の確認用)
 static DiagRouteSolver s_diag_solver; // 斜めのコストで区画の経路を選ぶ
 static CommandList s_diag_route;
+static float s_v_turn[RUN_LIST_MAX];  // 指令ごとの旋回の速さ(RunPath_FromRouteOpt が決める)
+static bool s_opt_turn_v = true;      // 旋回の速さを指令ごとに決める(--fix-turn-v で種類ごとの速さだけにする)
 static uint16_t s_diag_cost = MAZE_COST_DIAG_CELL_X10; // --diag-cost
 static bool s_full_diag = false;                       // --full-diag
 static DiagRouteSolver s_full_diag_solver;
@@ -168,7 +171,9 @@ static float TimeOptimalRun(const WallMap *map, const WallMap *truth, bool print
     }
     float total;
     float times[RUN_LIST_MAX];
-    bool ok = RunList_EstimateTime(&s_run, &prof, &total, times, NULL);
+    // 旋回の速さは種類ごとに1つではない(TimeDijkstra が指令ごとに決める)ので、その速さで数える
+    bool ok = RunList_EstimateTimeSpeeds(&s_run, &prof, 0.0f, 0.0f, TimeDijkstra_RunSpeeds(&s_time_solver),
+                                         &total, times, NULL);
     if (print) PrintRunList(use_diag ? "fastest-run commands (time-optimal with diagonal)" : "fastest-run commands (time-optimal)",
                             &s_run, times);
 
@@ -337,11 +342,12 @@ static Result RunOne(const WallMap *truth, const SimConfig *cfg, bool verbose, b
         float total;
         float times[RUN_LIST_MAX];
         float *t = large ? &r.time_large : &r.time_small;
-        if (!RunPath_FromRoute(&s_route, &prof, large != 0, &s_run)) {
+        float *vt = s_opt_turn_v ? s_v_turn : NULL;
+        if (!RunPath_FromRouteOpt(&s_route, &prof, large != 0, false, vt, &s_run)) {
             if (!quiet) printf("could not convert the route to run commands\n");
             continue;
         }
-        bool ok = RunList_EstimateTime(&s_run, &prof, &total, times, NULL);
+        bool ok = RunList_EstimateTimeSpeeds(&s_run, &prof, 0.0f, 0.0f, vt, &total, times, NULL);
         *t = ok ? total : -1.0f;
         if (!quiet && large) {
             PrintRunList("fastest-run commands (route above, large turns)", &s_run, times);
@@ -357,11 +363,12 @@ static Result RunOne(const WallMap *truth, const SimConfig *cfg, bool verbose, b
 
     // --- 斜めのコスト(--diag-cost)で区画の経路を選び直し、大回りと斜めに置き換える(本当の迷路でぶつからないかも確かめる) ---
     DiagRoute_Compute(&s_diag_solver, &s_map, WALL_VIEW_KNOWN, NULL, s_diag_cost, s_goals, s_goal_count);
+    float *diag_vt = s_opt_turn_v ? s_v_turn : NULL;
     if (DiagRoute_BuildRoute(&s_diag_solver, kSimStart, DIR_NORTH, &s_diag_route) &&
-        RunPath_FromRouteEx(&s_diag_route, &prof, true, true, &s_run)) {
+        RunPath_FromRouteOpt(&s_diag_route, &prof, true, true, diag_vt, &s_run)) {
         float total;
         float times[RUN_LIST_MAX];
-        bool ok = RunList_EstimateTime(&s_run, &prof, &total, times, NULL);
+        bool ok = RunList_EstimateTimeSpeeds(&s_run, &prof, 0.0f, 0.0f, diag_vt, &total, times, NULL);
         r.time_diag = ok ? total : -1.0f;
         for (uint16_t i = 0; i < s_run.count; i++) {
             RunType t = (RunType)s_run.items[i].type;
@@ -625,6 +632,8 @@ int main(int argc, char **argv) {
             s_diag_cost = (uint16_t)v;
         } else if (strcmp(argv[i], "--full-diag") == 0) {
             s_full_diag = true;
+        } else if (strcmp(argv[i], "--fix-turn-v") == 0) {
+            s_opt_turn_v = false;
         } else if (strcmp(argv[i], "--verbose") == 0) {
             verbose = true;
         } else if (strcmp(argv[i], "--sizes") == 0) {

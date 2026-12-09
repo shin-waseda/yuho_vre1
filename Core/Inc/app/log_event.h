@@ -40,7 +40,7 @@ typedef enum {
     LOG_EV_TURN_KIND = 30,    // a:kind b:right c:pre d:post
     LOG_EV_SETPOS = 31,       // a:phase
     LOG_EV_STOP_CENTER = 32,  // a:ref
-    LOG_EV_RUN_CMD = 33,      // a:index b:run_type c:halves
+    LOG_EV_RUN_CMD = 33,      // a:index b:run_type c:halves d:turn_v
     LOG_EV_ROUTE_CMD = 34,    // a:index b:action c:cells
     // ---- 迷路の判断 ----
     LOG_EV_STEP = 40,         // a:x b:y c:heading d:walls e:action
@@ -101,7 +101,8 @@ typedef enum {
 //   走り始めに毎回入れる。fault が 1 なら LOG_EV_FAULT_PC / LOG_EV_FAULT_REG も入れる。
 //   32bit の値は上位(_hi)と下位(_lo)の 16bit に分けて入れる(CSV は有効数字6桁なので)。値 = hi × 65536 + lo。
 // LOG_EV_STEP の walls: bit0 前, bit1 右, bit2 左。action: ActionType(command.h)。
-// LOG_EV_RUN_CMD の run_type: RunType(run_path.h)。LOG_EV_ROUTE_CMD(最短走行の PIVOT)の action: ActionType。
+// LOG_EV_RUN_CMD の run_type: RunType(run_path.h)。turn_v は旋回の速さを指令ごとに決めたとき(FAST RUN の
+//   TURN V が OPT)のその速さ[mm/s](種類ごとの速さのままなら 0。2026-12-01)。LOG_EV_ROUTE_CMD(最短走行の PIVOT)の action: ActionType。
 // LOG_EV_TURN_KIND の kind: 0 小回り90°(s90), 1 大回り90°(l90), 2 大回り180°(l180), 3 超信地旋回,
 //   4 斜めの 45° 入り, 5 45° 出, 6 135° 入り, 7 135° 出, 8 V90, 9 柱を回る V90(2026-11-07)。
 // LOG_EV_DIAG_TEST: 斜めの旋回の試験の形(1 45, 2 135, 3 V90, 4 V90P)と、右回り(1)か左回り(0)か。走り始めに入れる。
