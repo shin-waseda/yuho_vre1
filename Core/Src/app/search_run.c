@@ -1346,7 +1346,14 @@ static bool RunList_Drive(const RunList *list, float *ref_mm, float v_final, flo
         App_StartSlalom(-deg, t->omega_dps, t->alpha_dps2);
         if (!WaitMotionDone()) return false;
         *ref_mm = App_GetTargetDistance() + t->post_mm;
-        StartStraightToV(*ref_mm, t->v_mm_s, t->v_mm_s, s_fast_accel);
+        // 後ろのオフセットは、次が旋回(直結)ならその速さへ向けて変える。時間の計算(run_path.h の
+        // 「旋回どうしが直接つながるときは、前の旋回の後オフセット + 次の旋回の前オフセットを長さ0の
+        // 直進とみなし、その中で速度を変える」)と合わせるため(2026-12-11)。
+        // ここを旋回の速さで一定にしていると、速さの違う旋回が直結する所で次の旋回の前オフセットだけでは
+        // 減速しきれず、速い速さのまま曲がって軌跡が広がる(斜めの出 → 小回りで 850mm/s のまま曲がり、
+        // 小回りの半径が 64 → 90mm になって柱に当たっていた)。次が直進なら今までどおり旋回の速さのまま
+        float v_after = NextTurnSpeed(list, i, v_turn);
+        StartStraightToV(*ref_mm, t->v_mm_s, (v_after > 0.0f) ? v_after : t->v_mm_s, s_fast_accel);
         if (!WaitTargetDistance(*ref_mm - FrontWindowBefore(list, i, v_turn))) return false;
         at_center = RunType_IsLarge(type);
     }
