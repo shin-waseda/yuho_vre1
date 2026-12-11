@@ -19,6 +19,7 @@
 //   --run VMAX,ACCEL,SMALL90,LARGE90,LARGE180  最短走行の速さ(既定は params.h の RUN_*)
 //   --full-diag              全面探索で確かめる最短経路を、斜めのコスト(--diag-cost)で選ぶ(遠回りの長い斜めも見に行く)
 //   --fix-turn-v             最短走行の旋回の速さを、種類ごとの1つだけにする(既定は指令ごとに決める。RunPath_FromRouteOpt)
+//   --one-diag               斜めの指令の列の候補を1つ(--diag-cost の経路 + 大回り)だけにする(既定は候補4つから速い方を選ぶ)
 //   --diag-cost N            斜めの経路を選ぶときの、ジグザグを続ける1区画のコスト(直進の1区画を 10 とした値。既定は params.h の MAZE_COST_DIAG_CELL_X10)
 //   --verbose                1区画ごとに地図を表示する
 //   --sizes                  構造体の大きさを表示して終わる
@@ -70,6 +71,7 @@ static DiagRouteSolver s_diag_solver; // 斜めのコストで区画の経路を
 static CommandList s_diag_route;
 static float s_v_turn[RUN_LIST_MAX];  // 指令ごとの旋回の速さ(RunPath_FromRouteOpt が決める)
 static bool s_opt_turn_v = true;      // 旋回の速さを指令ごとに決める(--fix-turn-v で種類ごとの速さだけにする)
+static bool s_one_diag = false;       // 斜めの候補を1つ(--diag-cost の経路 + 大回り)だけにする(--one-diag)
 static uint16_t s_diag_cost = MAZE_COST_DIAG_CELL_X10; // --diag-cost
 static bool s_full_diag = false;                       // --full-diag
 static DiagRouteSolver s_full_diag_solver;
@@ -361,23 +363,58 @@ static Result RunOne(const WallMap *truth, const SimConfig *cfg, bool verbose, b
         r.time_pivot = RunList_EstimateTime(&s_run, &prof, &total, NULL, NULL) ? total : -1.0f;
     }
 
-    // --- 斜めのコスト(--diag-cost)で区画の経路を選び直し、大回りと斜めに置き換える(本当の迷路でぶつからないかも確かめる) ---
-    DiagRoute_Compute(&s_diag_solver, &s_map, WALL_VIEW_KNOWN, NULL, s_diag_cost, s_goals, s_goal_count);
+    // --- 斜め: 作り方の違う候補を作って、見積もりの時間が一番短いものを採る(実機の PrepareFastRoute と同じ) ---
+    // 斜めのコスト(--diag-cost)の経路は道のりの基準でジグザグを安くするので、速さを上げると遠回りが損になる。
+    // どれが速いかは速さと迷路で変わるので全部作って選ぶ。--one-diag で前(候補1つだけ)に戻せる
     float *diag_vt = s_opt_turn_v ? s_v_turn : NULL;
-    if (DiagRoute_BuildRoute(&s_diag_solver, kSimStart, DIR_NORTH, &s_diag_route) &&
-        RunPath_FromRouteOpt(&s_diag_route, &prof, true, true, diag_vt, &s_run)) {
+    static const struct {
+        const char *name;
+        uint16_t cost;  // 0 ならふつうのコストの経路
+        bool use_large;
+    } kDiagCands[] = {
+        { "diag", 0u, true }, // cost は s_diag_cost を入れる(下で差し替える)
+        { "diag(cost 12)", 12u, true },
+        { "diag(no large)", 0u, false },
+        { "diag(plain route)", 0u, true },
+    };
+    static RunList trial;
+    float best = 0.0f;
+    bool best_fits = false;
+    int best_c = -1;
+    unsigned ncand = s_one_diag ? 1u : (unsigned)(sizeof(kDiagCands) / sizeof(kDiagCands[0]));
+    for (unsigned c = 0; c < ncand; c++) {
+        uint16_t cost = (c == 3u) ? 0u : ((kDiagCands[c].cost > 0u) ? kDiagCands[c].cost : s_diag_cost);
+        const CommandList *src = &s_route;
+        if (cost > 0u) {
+            DiagRoute_Compute(&s_diag_solver, &s_map, WALL_VIEW_KNOWN, NULL, cost, s_goals, s_goal_count);
+            if (!DiagRoute_BuildRoute(&s_diag_solver, kSimStart, DIR_NORTH, &s_diag_route)) continue;
+            src = &s_diag_route;
+        }
+        if (!RunPath_FromRouteOpt(src, &prof, kDiagCands[c].use_large, true, diag_vt, &trial)) continue;
+        float t = 0.0f;
+        bool f = RunList_EstimateTimeSpeeds(&trial, &prof, 0.0f, 0.0f, diag_vt, &t, NULL, NULL);
+        if (!quiet) printf("[%s] %.3f s%s\n", kDiagCands[c].name, (double)t, f ? "" : " (accel!)");
+        if (best_c < 0 || (f && !best_fits) || (f == best_fits && t < best)) {
+            s_run = trial;
+            best = t;
+            best_fits = f;
+            best_c = (int)c;
+        }
+    }
+    if (best_c >= 0) {
         float total;
         float times[RUN_LIST_MAX];
+        // diag_vt は最後に試した候補の速さなので、採った列のぶんを入れ直す
+        if (diag_vt != NULL) RunList_OptimizeTurnSpeeds(&s_run, &prof, 0.0f, 0.0f, diag_vt);
         bool ok = RunList_EstimateTimeSpeeds(&s_run, &prof, 0.0f, 0.0f, diag_vt, &total, times, NULL);
+        if (!quiet) printf("diag: chose %s (%.3f s)\n", kDiagCands[best_c].name, (double)best);
         r.time_diag = ok ? total : -1.0f;
         for (uint16_t i = 0; i < s_run.count; i++) {
             RunType t = (RunType)s_run.items[i].type;
             if (t == RUN_D45IN_R || t == RUN_D45IN_L || t == RUN_D135IN_R || t == RUN_D135IN_L) r.diag_sections++;
         }
         if (!quiet) {
-            printf("\n=== route chosen with diagonal cost %u ===\n", (unsigned)s_diag_cost);
-            CommandList_Print(&s_diag_route);
-            PrintRunList("fastest-run commands (route above, large turns + diagonal)", &s_run, times);
+            PrintRunList("fastest-run commands (large turns + diagonal)", &s_run, times);
             if (!ok) printf("(acceleration is not enough somewhere in this route)\n");
         }
         if (!RunOnTruth(&s_run, truth, "diagonal")) r.time_diag = -2.0f;
@@ -634,6 +671,8 @@ int main(int argc, char **argv) {
             s_full_diag = true;
         } else if (strcmp(argv[i], "--fix-turn-v") == 0) {
             s_opt_turn_v = false;
+        } else if (strcmp(argv[i], "--one-diag") == 0) {
+            s_one_diag = true;
         } else if (strcmp(argv[i], "--verbose") == 0) {
             verbose = true;
         } else if (strcmp(argv[i], "--sizes") == 0) {

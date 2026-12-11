@@ -1144,17 +1144,16 @@ static FastTurn s_fast_turn[RUN_TYPE_COUNT];
 // オフセットが長い(45° の前が 97mm)ので遅くする旋回が1つも出ず、経路も時間も変わらない。速さを上げると効く
 // (54 迷路の見積もりで v2000・加速度 3000・小回り 750・大回り 1200 / 900 だと 13.742 → 13.582 s。
 //  maze_sim の理想の形(円弧だけ・オフセット 0・45° が 1100mm/s)だと 14.491 → 13.502 s)。
-// FAST RUN の TURN V で切り替える(FIX にすると 2026-12-01 より前と同じ)。
+// 2026-12-10: 選べるようにしていた TURN V(OPT / FIX)をやめ、最短走行では常に指令ごとに決める
+// (ユーザーの依頼。いまの速さでは遅くする旋回が出ないので走りは変わらない。種類ごとの速さに戻して
+//  比べたいときは maze_sim の --fix-turn-v で見る)。斜めの旋回の試験(DiagTest_Run)と探索の既知の区間は
+// 前のまま種類ごとの速さで走る(形そのものの試験・壁の読み方を変えないため)。
 static float s_fast_v_turn[RUN_LIST_MAX]; // 指令ごとの旋回の速さ[mm/s](旋回でない指令は0)
-// 旋回の速さを指令ごとに決めるか。FAST RUN の TURN V で決める(回さずに決めると ON)。
-// ほかのモード(FAST_SWEEP・FAST_BANDS・FAST_TEST・長い走行・自動)は、条件を変えないために常に種類ごとの速さのまま
-static bool s_fast_opt_v = false;
 static RunProfile s_fast_prof;            // 経路を作ったときの速さ(走る前に旋回の速さを決め直すのに使う)
 
-// 指令の列の旋回の速さを指令ごとに決めて返す(種類ごとの速さのままにするときは NULL)。
-// 遅くしても加減速が入りきらない旋回があれば、今までどおり種類ごとの速さで走る(見積もりで accel! と出る)
+// 指令の列の旋回の速さを指令ごとに決めて返す。
+// 遅くしても加減速が入りきらない旋回があれば NULL(その列は種類ごとの速さで走る。見積もりで accel! と出る)
 static const float *FastTurnSpeeds(const RunList *list) {
-    if (!s_fast_opt_v) return NULL;
     if (!RunList_OptimizeTurnSpeeds(list, &s_fast_prof, 0.0f, 0.0f, s_fast_v_turn)) return NULL;
     return s_fast_v_turn;
 }
@@ -1524,24 +1523,82 @@ static bool PrepareFastRoute(const MazePos *goals, uint8_t goal_count) {
     CommandList_Print(&s_route);
 
     RunProfile prof = ComputeFastTurns();
-    // 旋回の速さを指令ごとに決めながら作る(s_fast_opt_v。種類ごとの速さのままでは加減速が入りきらない
-    // 斜め・大回りを、やめる代わりに遅くして使う)。s_fast_v_turn はここでは見積もりの表示にだけ使い、
+    // 旋回の速さを指令ごとに決めながら作る(種類ごとの速さのままでは加減速が入りきらない斜め・大回りを、
+    // やめる代わりに遅くして使う)。s_fast_v_turn はここでは見積もりの表示にだけ使い、
     // 走る前に FastTurnSpeeds で選んだ列のぶんを決め直す(同じ列からは同じ速さになる)
-    float *vt = s_fast_opt_v ? s_fast_v_turn : NULL;
+    float *vt = s_fast_v_turn;
     s_run_small_ok = RunPath_FromRouteOpt(&s_route, &prof, false, false, vt, &s_run_small);
     s_route_est_by_type[1] = PrintRunList("small", &s_run_small, s_run_small_ok, &prof, vt);
     s_run_large_ok = RunPath_FromRouteOpt(&s_route, &prof, true, false, vt, &s_run_large);
     s_route_est_by_type[2] = PrintRunList("large", &s_run_large, s_run_large_ok, &prof, vt);
 
-    // 斜め: 斜めのコストの区画の経路を選び直し、大回りと斜めに置き換える(maze_sim の turn = diag と同じ)
-    DiagRoute_Compute(&s_diag_solver, &s_map, WALL_VIEW_KNOWN, NULL, MAZE_COST_DIAG_CELL_X10, goals, goal_count);
-    s_run_diag_ok = DiagRoute_BuildRoute(&s_diag_solver, start, DIR_NORTH, &s_diag_route) &&
-                    RunPath_FromRouteOpt(&s_diag_route, &prof, true, true, vt, &s_run_diag);
-    if (s_run_diag_ok) {
-        printf("diag route (cost x10 %u):\r\n", (unsigned)DiagRoute_Cost(&s_diag_solver, start, DIR_NORTH));
-        CommandList_Print(&s_diag_route);
+    // 斜め: 作り方の違う候補をいくつか作って、見積もりの時間が一番短いものを採る(2026-12-10)。
+    // 斜めのコストの経路(diag_route)は「道のりが短い」基準でジグザグを安くして選ぶので、旋回の速さが
+    // 入っていない。斜めの旋回だけ速さが固定(FAST_D* の 400〜600mm/s)なので、直進を速くすると
+    // 「ジグザグを作るための遠回り」が損になる。54 迷路の見積もりで、v2000・加速度 3000・小回り 750・
+    // 大回り 1200 / 900 だと 斜めコスト 7 の経路が 13.582 s に対し、ふつうのコストの経路を斜めにした方が
+    // 13.169 s。逆に今の既定の速さでは大回り(600)が小回り(500)とほとんど変わらないので、大回りを使わない方が
+    // 速い迷路が 29 / 54 ある。どれが速いかは速さと迷路で変わるので、全部作って見積もりで選ぶ
+    // (54 迷路の平均: 既定の速さで 20.808 → 20.554 s、v2000 の設定で 13.582 → 13.063 s)。
+    // 候補を増やしても、走る前の計算が増えるだけで実機の走りは変わらない(RAM は指令の列1つ分 = 約 0.5KB)。
+    static const struct {
+        const char *name;
+        uint16_t cost;   // 斜めのコスト(0 ならふつうのコストの経路 = 大回り・小回りと同じ経路)
+        bool use_large;  // 大回りに置き換えるか
+    } kDiagCands[] = {
+        { "diag",             MAZE_COST_DIAG_CELL_X10, true  }, // 2026-12-10 より前と同じ
+        { "diag(cost 12)",    12u,                     true  }, // 斜めを安くしすぎない経路
+        { "diag(no large)",   MAZE_COST_DIAG_CELL_X10, false }, // 大回りが斜めの入りを邪魔する場合
+        { "diag(plain route)", 0u,                     true  }, // 遠回りせず、ふつうの経路を斜めにするだけ
+    };
+    static RunList trial;
+    float best = 0.0f;
+    bool best_fits = false;
+    uint8_t best_c = 0xFFu;
+    s_run_diag_ok = false;
+    for (uint8_t c = 0; c < (uint8_t)(sizeof(kDiagCands) / sizeof(kDiagCands[0])); c++) {
+        const CommandList *src = &s_route;
+        if (kDiagCands[c].cost > 0u) {
+            DiagRoute_Compute(&s_diag_solver, &s_map, WALL_VIEW_KNOWN, NULL, kDiagCands[c].cost, goals, goal_count);
+            if (!DiagRoute_BuildRoute(&s_diag_solver, start, DIR_NORTH, &s_diag_route)) continue;
+            src = &s_diag_route;
+        }
+        if (!RunPath_FromRouteOpt(src, &prof, kDiagCands[c].use_large, true, vt, &trial)) continue;
+        float total = 0.0f;
+        bool fits = RunList_EstimateTimeSpeeds(&trial, &prof, 0.0f, 0.0f, vt, &total, NULL, NULL);
+        printf("[%s] %.3f s%s\r\n", kDiagCands[c].name, total, fits ? "" : " (accel!)");
+        // 加速度が足りる方を優先し、同じなら時間が短い方
+        if (!s_run_diag_ok || (fits && !best_fits) || (fits == best_fits && total < best)) {
+            s_run_diag = trial;
+            best = total;
+            best_fits = fits;
+            best_c = c;
+            s_run_diag_ok = true;
+        }
     }
-    s_route_est_by_type[3] = PrintRunList("diag", &s_run_diag, s_run_diag_ok, &prof, vt);
+    // 大回りだけ(斜めなし)の方が速ければそれにする。斜めを使う意味がない迷路で遅くならないように
+    if (s_run_large_ok && s_route_est_by_type[2] > 0.0f && (!s_run_diag_ok || s_route_est_by_type[2] < best)) {
+        s_run_diag = s_run_large;
+        best = s_route_est_by_type[2];
+        best_c = 0xFFu;
+        s_run_diag_ok = true;
+    }
+    if (s_run_diag_ok) {
+        printf("diag: chose %s\r\n", (best_c == 0xFFu) ? "large (no diagonal)" : kDiagCands[best_c].name);
+        if (best_c != 0xFFu && kDiagCands[best_c].cost > 0u) {
+            // 選んだ候補の区画の経路を s_diag_route に戻してから表示する(途中の候補で上書きしてあるため)
+            DiagRoute_Compute(&s_diag_solver, &s_map, WALL_VIEW_KNOWN, NULL, kDiagCands[best_c].cost, goals,
+                              goal_count);
+            if (DiagRoute_BuildRoute(&s_diag_solver, start, DIR_NORTH, &s_diag_route)) {
+                printf("diag route (cost x10 %u):\r\n",
+                       (unsigned)DiagRoute_Cost(&s_diag_solver, start, DIR_NORTH));
+                CommandList_Print(&s_diag_route);
+            }
+        }
+    }
+    // vt は最後に試した候補の速さなので、採った列のぶんを入れ直す(走るときと同じ FastTurnSpeeds で)
+    const float *diag_vt = s_run_diag_ok ? FastTurnSpeeds(&s_run_diag) : NULL;
+    s_route_est_by_type[3] = PrintRunList("diag", &s_run_diag, s_run_diag_ok, &prof, diag_vt);
     return true;
 }
 
@@ -1579,13 +1636,6 @@ void FastRun_Run(void) {
                                                (uint8_t)(sizeof(kFastLarge180Speeds) / sizeof(kFastLarge180Speeds[0])),
                                                FAST_LARGE180_V_MM_S);
     }
-    // 旋回の速さを指令ごとに決めるか(2026-12-01。回さずに決めると OPT = 指令ごと)。
-    // FIX にすると種類ごとの速さだけで経路を作って走る(2026-12-01 より前と同じ)。超信地旋回(PIVOT)では使わない
-    s_fast_opt_v = false;
-    if (type != 0u) {
-        static const float kOptFix[] = { 1.0f, 2.0f };
-        s_fast_opt_v = (ModeUI_SelectValue("TURN V(1 OPT 2 FIX)", "", kOptFix, 2u, 1.0f) == 1.0f);
-    }
     // 速さを選び終えたらピピピと鳴らし、続けて壁の補正を1つずつ選ぶ(回さずに決めると補正なし、横のずれの FB は ON、
     // 曲線の最中の横のずれの FB は OFF)。
     // どれかを入れたら制御全部乗せ(s_fast_all)の走りで、選んだものだけを使う(2026-11-21。ユーザーの依頼)。
@@ -1610,7 +1660,7 @@ void FastRun_Run(void) {
     }
     printf("FAST RUN: v=%.0f mm/s accel=%.0f decel=%.0f, small turn %.0f mm/s, large90 %.0f, large180 %.0f mm/s\r\n",
            s_fast_v, s_fast_accel, FastDecel(), s_fast_small_v, s_fast_large90_v, s_fast_large180_v);
-    printf("FAST RUN: turn speed %s\r\n", s_fast_opt_v ? "per command (OPT)" : "per type (FIX)");
+    printf("FAST RUN: turn speed per command\r\n");
     printf("FAST RUN: corr wall %s edge %s slalom-front %s turn-back-align %s, lateral FB %s (in turn %s)\r\n",
            (s_search_corr & CORR_WALL) ? "ON" : "OFF", (s_search_corr & CORR_EDGE) ? "ON" : "OFF",
            (s_search_corr & CORR_SFRONT) ? "ON" : "OFF", (s_search_corr & CORR_FALIGN) ? "ON" : "OFF",
