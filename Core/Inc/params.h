@@ -467,7 +467,8 @@
 // 電池の閾値は LONG_LOG_* と同じ。
 // いまの中身: 横のずれの FB を曲線の最中も効かせる(LAT IN TURN)の OFF と ON を比べる。
 // 2026-12-11 にユーザーの依頼で「ゴールの真ん中で止まり、手でスタートへ戻す」方式にした
-// (180° も帰り道も走らない)。1本ごとに置き直して手かざしで始める。ゴールは SEARCH_USE_TEST_GOAL で選ぶ
+// (180° も帰り道も走らない)。1本ごとに置き直し、ボタンで合図してから手かざしで始める。
+// ゴールは SEARCH_USE_TEST_GOAL で選ぶ
 #define FAST_TEST_V_MM_S        FAST_V_MM_S      // 直進の最高速度
 #define FAST_TEST_ACCEL_MM_S2   FAST_ACCEL_MM_S2 // 直進の加速度
 #define FAST_TEST_DECEL_MM_S2   FAST_ACCEL_MM_S2 // 直進の減速度

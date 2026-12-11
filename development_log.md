@@ -5036,3 +5036,8 @@ maze_sim(CLI・GUI)にはまだ全面探索を選ぶ所がない．
 `LAT IN TURN` の ON / OFF の差だけを見やすい．代わりに人の手間が増えるので，本数は `FAST_TEST_REPEAT` で決める．
 
 ビルドと実機はまだ(未確認)．
+
+同じ 12-11 の追加(ユーザーの依頼): ゴールで止まった後の流れに，**置き直しが済んだ合図のボタン**を足した．
+`ボタン → 手かざし` の順で，ボタンを待つ間は走り出さない(`ModeUI_WaitClick` → `ModeUI_WaitHandStartOrClick`)．
+機体を手で運んでスタートへ戻す間に，手が前のセンサー(FL)を通って手かざしと見なされ，置く前に走り出すのを防ぐため．
+シリアルは `put in the start cell (facing north). click when placed` → `hand: START` の2段になる．

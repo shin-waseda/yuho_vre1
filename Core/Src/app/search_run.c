@@ -2228,8 +2228,9 @@ void FastBands_Run(void) {
 // (2026-11-30 にユーザーの依頼で、最短走行の制御全部乗せ(FAST_ALL)から作り替えた。全部乗せは RUN の FAST で
 // WALL / EDGE / SLALOM FRONT / TURN BACK ALIGN を全部 ON にすれば同じ)。
 // いまの中身: 横のずれの FB を曲線の最中も効かせる(LAT IN TURN)の OFF と ON を比べる。
-// 2026-12-11 にユーザーの依頼で、1本ごとに「スタートに置く → 手かざし → ゴールの真ん中で止まる」方式にした
-// (180° も帰り道も走らない。手でスタートへ戻す)。走り終わりに全部の LED を点けて次の手かざしを待つ。
+// 2026-12-11 にユーザーの依頼で、1本ごとに「スタートに置く → ボタン → 手かざし → ゴールの真ん中で止まる」
+// 方式にした(180° も帰り道も走らない。手でスタートへ戻す)。走り終わりに全部の LED を点けて次の合図を待つ。
+// ボタンを先に入れるのは、運んでいる間に手が前のセンサーを通っても走り出さないようにするため。
 // 選んだ設定は走りごとに s_search_corr へ入れるので、ログのイベント(LOG_EV_FAST_LARGE の c)で ON / OFF が分かる。
 // ゴールは params.h の SEARCH_USE_TEST_GOAL / SEARCH_TEST_GOALS で選ぶ(12-11 は (1,0))。止まり方・LED は FAST_SWEEP と同じ。
 _Static_assert(FAST_TEST_TYPE == 1 || FAST_TEST_TYPE == 2, "FAST_TEST_TYPE must be 1 (SMALL) or 2 (LARGE)");
@@ -2265,11 +2266,15 @@ void FastTest_Run(void) {
             float vbat = FailSafe_GetFilteredVoltage();
             printf("---- FAST TEST #%u/%u: lat in turn %s, vbat %.2f V\r\n", no, total, in_turn ? "ON" : "OFF", vbat);
             if (vbat < LONG_LOG_MIN_VBAT_V) FastSweepHalt("low battery", no);
-            // 1本ごとに手で置き直して始める(ゴールで止まるので、自分ではスタートへ戻らない)
-            printf("put in the start cell (facing north). hand: START\r\n");
+            // 1本ごとに手で置き直して始める(ゴールで止まるので、自分ではスタートへ戻らない)。
+            // まずボタンで「置き直しが済んだ」合図をしてから、手かざしで走り出す(2026-12-11 にユーザーの依頼)。
+            // 機体を運んでいる間に手が前のセンサーを通っても走り出さないようにするため
+            printf("put in the start cell (facing north). click when placed\r\n");
             Indicator_ClearNumber();
+            ModeUI_WaitClick();
+            printf("hand: START\r\n");
             while (ModeUI_WaitHandStartOrClick()) {
-                // クリックは無視する(手かざしだけで走り出す)
+                // ここからはクリックは無視する(手かざしだけで走り出す)
             }
             // この走りの条件。走りごとに入れ直す(StartRunBegin がこれを読む)
             s_search_corr = (uint8_t)(FAST_TEST_WALL_CORR | (in_turn ? CORR_LAT_TURN : 0u));
