@@ -621,8 +621,14 @@
 // (Slalom_TurnOffsets．入りと出で前後が入れ替わる)．実機ではまだ走らせていない(最短走行の DIAG と，RUN の TEST の DIAG で走る)．
 // どれも仮の値で，横加速度を大回りと同じくらい(0.25〜0.3G)にし，オフセットが負にならないようにした
 // 45°: 境目 → 前 1.5区画・横 0.5区画の斜めの点(折れ線 180mm + 127mm)
-#define FAST_D45_V_MM_S           600.0f
-#define FAST_D45_OMEGA_DPS        240.0f
+// 2026-12-10: 横加速度(v × ω)を 0.26G のまま，半径を 143 → 230mm に広げて速くした(600 → 760mm/s)。
+// 45° は折れ線の短い側が 127mm あるので，90°(半区画 90mm)より大きく回れるのを使っていなかった。
+// 上限は後オフセットが 0 になる v ≒ 780(半径 243mm)で、760 だと後オフセットが 7.1mm 残る
+// (余裕を増やすなら 740 / 194 で 11.7mm)。柱までの距離は 63.5 → 60.4mm で 3mm しか減らない
+// (軌跡は速さによらないので、FAST_DIAG_FOLLOW_SMALL で速くしても柱との隙間は変わらない)。
+// 54 迷路の見積もりで 20.554 → 20.047 s(−2.5%)。実機では未走行なので、まず RUN の TEST の DIAG で確かめる
+#define FAST_D45_V_MM_S           760.0f
+#define FAST_D45_OMEGA_DPS        189.0f
 #define FAST_D45_ALPHA_DPS2       3000.0f
 // 135°: 境目 → 前 0・横 1区画の斜めの点(折れ線 180mm + 255mm)．回れる半径が 75mm までなので遅め
 #define FAST_D135_V_MM_S          400.0f
@@ -701,7 +707,8 @@
 // 2026-11-07: ユーザーの依頼で 0 に戻して MAZE_GOALS((7,7)〜(8,8))を使う
 // 2026-11-07: 試しの迷路のゴールが (1,0) なので(ユーザー談)，1 にして SEARCH_TEST_GOALS を使う(feature/diagonal-run)
 // 2026-11-22: ユーザーの依頼で 0 に戻して MAZE_GOALS((7,7)〜(8,8))を使う(yuho-stair と同じ)
-#define SEARCH_USE_TEST_GOAL    0
+// 2026-11-25: 斜めのテストのため，1 にして SEARCH_TEST_GOALS((1,0))を使う
+#define SEARCH_USE_TEST_GOAL    1
 #define SEARCH_TEST_GOAL_COUNT  1
 #define SEARCH_TEST_GOALS       { { 1, 0 } }
 
