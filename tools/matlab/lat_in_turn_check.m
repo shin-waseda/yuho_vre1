@@ -27,7 +27,8 @@ end
 
 runs = struct('name', {}, 'on', {}, 'nturn', {}, 'dir', {}, ...
               'lat_mean', {}, 'lat_max', {}, 'lat_exit', {}, 'ofs_mean', {}, 'ofs_max', {}, ...
-              'rate_hit', {}, 'clamp_hit', {}, 'along_max', {}, 'tend', {}, 'dist', {}, 'vbat_min', {});
+              'rate_hit', {}, 'clamp_hit', {}, 'along_max', {}, 'g_mean', {}, 'g_max', {}, ...
+              'tend', {}, 'dist', {}, 'vbat_min', {});
 
 for k = 1:numel(files)
     L = yc.load_log(files{k});
@@ -61,6 +62,7 @@ for k = 1:numel(files)
 
     lat_mean = nan(nt,1); lat_max = nan(nt,1); lat_exit = nan(nt,1);
     ofs_mean = nan(nt,1); ofs_max = nan(nt,1); rate_hit = nan(nt,1); clamp_hit = nan(nt,1);
+    gall = [];   % 旋回の最中の横 G(v × ω / g)。1 を超えていたらモデルの外で、滑って比較にならない
     for j = 1:nt
         e = im(find(im > is(j), 1));           % その旋回の終わり
         if isempty(e), nt = j - 1; break, end
@@ -75,6 +77,8 @@ for k = 1:numel(files)
         clamp_hit(j) = mean(lo > CLAMP_DEG * 0.98);
         d = abs(diff(L.lat_ofs(s))) / DT;      % Δθ を変えた速さ[dps]
         rate_hit(j) = mean(d > RATE_DPS * 0.95);
+        v = 0.5 * (L.vl(s) + L.vr(s));
+        gall = [gall; abs(v .* (L.gyro_z(s) * pi / 180)) / 9810]; %#ok<AGROW>
     end
 
     r = struct();
@@ -83,6 +87,7 @@ for k = 1:numel(files)
     r.ofs_mean = ofs_mean(1:nt); r.ofs_max = ofs_max(1:nt);
     r.rate_hit = rate_hit(1:nt); r.clamp_hit = clamp_hit(1:nt);
     r.along_max = max(abs(L.along_err));
+    r.g_mean = mean(gall); r.g_max = max(gall);
     r.tend = L.time_s(end);
     r.dist = max(L.dist);
     vb = L.vbat(L.vbat > 0);
@@ -92,13 +97,16 @@ end
 
 % ---- 1本ごとのまとめ ----
 fprintf('\n== 走りごと ==\n');
-fprintf('%-12s %-4s %6s %8s %8s %8s %8s %8s %7s %7s\n', ...
-        'log', 'LAT', 'turns', '|lat|avg', '|lat|max', '|ofs|avg', '|ofs|max', 'along', 't[s]', 'vbat');
+fprintf('%-12s %-4s %6s %8s %8s %8s %8s %8s %6s %6s %7s %7s\n', ...
+        'log', 'LAT', 'turns', '|lat|avg', '|lat|max', '|ofs|avg', '|ofs|max', 'along', 'Gavg', 'Gmax', 't[s]', 'vbat');
 for k = 1:numel(runs)
     r = runs(k);
-    fprintf('%-12s %-4s %6d %8.3f %8.3f %8.3f %8.3f %8.2f %7.2f %7.2f\n', r.name, ...
+    fprintf('%-12s %-4s %6d %8.3f %8.3f %8.3f %8.3f %8.2f %6.2f %6.2f %7.2f %7.2f\n', r.name, ...
             ternary(r.on, 'ON', 'OFF'), r.nturn, mean(r.lat_mean), max(r.lat_max), ...
-            mean(r.ofs_mean), max(r.ofs_max), r.along_max, r.tend, r.vbat_min);
+            mean(r.ofs_mean), max(r.ofs_max), r.along_max, r.g_mean, r.g_max, r.tend, r.vbat_min);
+end
+if any([runs.g_max] > 1.0)
+    fprintf('** 旋回中の横 G が 1 を超えた走りがある。モデルの外なので、滑りで比較が壊れることがある **\n');
 end
 
 % ---- 対応づけができるか(旋回の数と向きが同じでないと比べられない)----
