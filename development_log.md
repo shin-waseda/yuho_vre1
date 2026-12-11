@@ -5161,3 +5161,9 @@ maze_sim(CLI・GUI)にはまだ全面探索を選ぶ所がない．
   走りごとのばらつきを減らすため．
 - `tools/matlab/lat_in_turn_check.m` に**旋回中の横 G(平均・最大)**の列を足した．1 を超えた走りがあれば
   その場で警告を出す(モデルの外では比較が壊れるため)．
+
+同じ 12-11: `lib/mouse_core` のポインタを `ee4e316` へ進めた．
+`8288f94`(TimeDijkstra の旋回の速さの段，`RunList_OptimizeTurnSpeeds` / `RunList_EstimateTimeSpeeds`)，
+`6043e66`(`RunType_TurnSpecAt` / `RunPath_FromRouteOpt`)，`ee4e316`(斜めの旋回の速さを小回りに比例，
+`FAST_DIAG_FOLLOW_SMALL`)の 3 つ．`search_run.c` が呼んでいた 4 関数はこれで全部そろう．
+origin に push された後に記録した(取得できないコミットを指さないように，push を待ってからポインタを進めた)．
