@@ -464,8 +464,10 @@
 // 今回の試験(RUN の 5 FAST_TEST。app/search_run の FastTest_Run)。値を選ばずに、ここの設定で走るだけの枠。
 // 今試したいことに合わせて中身を書き換えて使う(2026-11-30 にユーザーの依頼で、最短走行の制御全部乗せ(FAST_ALL)から
 // 作り替えた。全部乗せは RUN の FAST で WALL / EDGE / SLALOM FRONT / TURN BACK ALIGN を全部 ON にすれば同じ)。
-// 走行の間の待ち・電池の閾値・帰り道の速さは LONG_LOG_* と同じ。
-// いまの中身: 横のずれの FB を曲線の最中も効かせる(LAT IN TURN)の OFF と ON を、1回の手かざしで続けて走って比べる
+// 電池の閾値は LONG_LOG_* と同じ。
+// いまの中身: 横のずれの FB を曲線の最中も効かせる(LAT IN TURN)の OFF と ON を比べる。
+// 2026-12-11 にユーザーの依頼で「ゴールの真ん中で止まり、手でスタートへ戻す」方式にした
+// (180° も帰り道も走らない)。1本ごとに置き直して手かざしで始める。ゴールは SEARCH_USE_TEST_GOAL で選ぶ
 #define FAST_TEST_V_MM_S        FAST_V_MM_S      // 直進の最高速度
 #define FAST_TEST_ACCEL_MM_S2   FAST_ACCEL_MM_S2 // 直進の加速度
 #define FAST_TEST_DECEL_MM_S2   FAST_ACCEL_MM_S2 // 直進の減速度
@@ -473,8 +475,8 @@
 // (2026-11-17 の計算では曲がる間の横のずれの最大が 500mm/s で 2.4mm、750mm/s で 5.2mm。上限 3° の線形域は ±5.2mm)
 #define FAST_TEST_SMALL_V_MM_S  FAST_SMALL_V_MM_S
 #define FAST_TEST_TYPE          1       // 走り方(1 SMALL，2 LARGE。斜め・超信地旋回はこのモードでは走れない)
-// 行き(最短走行)で使う壁の補正のビット(0 なら使わない。1 横壁追従，2 壁切れ，4 小回りの前壁，8 180° の前壁)．
-// ゴールの 180° と帰り道は，ここの値によらず全部乗せ(壁を使わないと 180° の向きを保証できないため)
+// 使う壁の補正のビット(0 なら使わない。1 横壁追従，2 壁切れ，4 小回りの前壁，8 180° の前壁)。
+// ゴールで止まるので 180° の前壁合わせ(8)は使わない
 #define FAST_TEST_WALL_CORR     0
 #define FAST_TEST_LAT_IN_TURN_BOTH 1    // 1 なら OFF → ON の2本を続けて走る(比べる)，0 なら下の値で1本だけ
 #define FAST_TEST_LAT_IN_TURN   1       // BOTH が 0 のときだけ使う(1 曲線の最中も効かせる，0 効かせない)
@@ -708,6 +710,8 @@
 // 2026-11-07: 試しの迷路のゴールが (1,0) なので(ユーザー談)，1 にして SEARCH_TEST_GOALS を使う(feature/diagonal-run)
 // 2026-11-22: ユーザーの依頼で 0 に戻して MAZE_GOALS((7,7)〜(8,8))を使う(yuho-stair と同じ)
 // 2026-11-25: 斜めのテストのため，1 にして SEARCH_TEST_GOALS((1,0))を使う
+// 2026-12-11: ユーザーの依頼で 0 に戻した(mouse-sim のゴールが (1,0) になっていたため)
+// 2026-12-11: ユーザーの依頼で 1 にして (1,0) をゴールにする(RUN の 5 FAST_TEST の試験のため)
 #define SEARCH_USE_TEST_GOAL    1
 #define SEARCH_TEST_GOAL_COUNT  1
 #define SEARCH_TEST_GOALS       { { 1, 0 } }
