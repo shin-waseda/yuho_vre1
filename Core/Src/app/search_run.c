@@ -1384,25 +1384,57 @@ static void RouteEnd(MazePos *pos, Direction *heading) {
 // 走らないことにしたのでその切り替えも要らなくなった。
 static bool s_fast_stop_at_goal = false;
 
-static bool TurnBackAtGoal(DrivePos *dp) {
+// pos / heading: 今いるゴールの区画と、その真ん中で向いている向き
+static bool TurnBackAtGoal(DrivePos *dp, MazePos pos, Direction heading) {
     if (!s_fast_all) return TurnBackNoWalls(dp);
-    MazePos pos;
-    Direction heading;
-    RouteEnd(&pos, &heading);
     return TurnBack(dp, WallsFromMap(pos, heading));
 }
 
-// スラロームの指令の列で走る(スタートの真ん中 → ゴールの真ん中で止まって 180°)。打ち切ったら false。
+// スラロームの指令の列で走り終えた所(RunFastSlalom が書く): ゴールの区画と、その区画の真ん中で向いている向き
+// (斜めのまま止まったときは、FastEndToCenter で真ん中へ進んだ後の向き)
+static MazePos s_fast_end_pos;
+static Direction s_fast_end_heading;
+
+// スラロームの指令の列で止まった所を s_fast_end_* に書く。斜めのまま止まった(ゴールに斜めに入った。2026-12-16)なら、
+// center のとき 45° 回ってその区画の真ん中へ半区画進む(180° と帰り道は区画の真ん中から始めるため)。
+// 斜めの点は「区画に向き d で入る境目の真ん中を、d から z の側へ 45° 傾いて通る所」なので、z と逆へ 45° 回ると d を向く
+// (Pivot は反時計回りが正、z は時計回りが正)。その区画はゴールで、入る境目に壁はない(RunGoal_DiagTail で確かめてある)
+static bool FastEndToCenter(const RunList *list, DrivePos *dp, bool center) {
+    MazePos start = { MAZE_START_X, MAZE_START_Y };
+    int z = 0;
+    if (!RunList_EndPose(list, start, DIR_NORTH, &s_fast_end_pos, &s_fast_end_heading, &z)) {
+        RouteEnd(&s_fast_end_pos, &s_fast_end_heading); // 区画の中心でも斜めの点でもない(起きないはず)
+        z = 0;
+    }
+    if (z == 0 || !center) return true;
+    if (!Pivot(45.0f * (float)z)) return false;
+    dp->ref_mm += HALF_SECTION_MM;
+    StartStraightTo(dp->ref_mm, 0.0f);
+    if (!WaitMotionDone()) return false;
+    dp->at_center = true;
+    return true;
+}
+
+// スラロームの指令の列で走る(スタート → ゴールの中で止まって 180°)。打ち切ったら false。
+// 列の start_mm が 0 より大きければ(PrepareFastRoute の列。2026-12-16)、置いた所(後ろの壁に付けた所)から真ん中で止まらずに
+// 走り出す(最初の直進が start_mm だけ長い。logic の run_path.h の「スタートとゴールの扱い」)。0 なら(試験の列など)
+// 今までどおり真ん中へ進んで止まってから走る。
 static bool RunFastSlalom(const RunList *list, const float *v_turn) {
     DrivePos dp;
-    if (!StartRun(&dp)) return false;
+    if (list->start_mm > 0.0f) {
+        StartRunBegin(&dp);
+        dp.ref_mm += list->start_mm; // 中心(ここから半区画で最初の境界)。目標の距離は置いた所から数える
+    } else if (!StartRun(&dp)) {
+        return false;
+    }
     float ref = dp.ref_mm;
     bool ok = RunList_Drive(list, &ref, 0.0f, 0.0f, v_turn);
     if (ok) {
         dp.ref_mm = ref;
         dp.at_center = true;
-        // ゴールで止める試験(FastTest_Run)のときは 180° を回らない。手でスタートへ戻すため(2026-12-11)
-        if (!s_fast_stop_at_goal) ok = TurnBackAtGoal(&dp); // ゴールの真ん中で 180°
+        // ゴールで止める試験(FastTest_Run)のときは 180° を回らない(斜めで止まっても真ん中へ進まない)。手でスタートへ戻すため(2026-12-11)
+        ok = FastEndToCenter(list, &dp, !s_fast_stop_at_goal);
+        if (ok && !s_fast_stop_at_goal) ok = TurnBackAtGoal(&dp, s_fast_end_pos, s_fast_end_heading); // ゴールの真ん中で 180°
     }
     if (ok) {
         Indicator_SetStatus(IND_ALL);
@@ -1426,9 +1458,9 @@ static float PrintRunList(const char *name, const RunList *list, bool ok, const 
         printf("[%s] no route\r\n", name);
         return 0.0f;
     }
-    float total = 0.0f;
+    float race = 0.0f, total = 0.0f;
     uint16_t bad = 0;
-    bool fits = RunList_EstimateTimeSpeeds(list, prof, 0.0f, 0.0f, v_turn, &total, NULL, &bad);
+    bool fits = RunList_EstimateRace(list, prof, v_turn, &race, &total, NULL, &bad);
     uint16_t slowed = 0;
     float v_min = 0.0f;
     if (v_turn != NULL) {
@@ -1440,11 +1472,14 @@ static float PrintRunList(const char *name, const RunList *list, bool ok, const 
             slowed++;
         }
     }
-    printf("[%s] %.3f s%s", name, total, fits ? "" : " (accel!)");
+    // 規定の時間(スタートの区画を出てからゴールの区画に入るまで)と、止まるまでの時間
+    printf("[%s] %.3f s (to stop %.3f s)%s", name, race, total, fits ? "" : " (accel!)");
     if (slowed > 0) printf(", %u turns slowed (min %.0f mm/s)", (unsigned)slowed, v_min);
     printf("\r\n");
     RunList_Print(list);
-    return total;
+    printf("start %.0f mm before the center, goal line %u before the stop\r\n", list->start_mm,
+           (unsigned)list->goal_tail);
+    return race;
 }
 
 // 真ん中から真ん中まで cells 区画まっすぐ走って止まる(制御全部乗せのときは、境界から境界の間で壁の補正を使う)。
@@ -1485,7 +1520,10 @@ static bool RunFast(void) {
             cells = 1;
         }
     }
-    if (ok) ok = TurnBackAtGoal(&dp); // ゴールの真ん中で 180°
+    if (ok) {
+        RouteEnd(&s_fast_end_pos, &s_fast_end_heading);
+        ok = TurnBackAtGoal(&dp, s_fast_end_pos, s_fast_end_heading); // ゴールの真ん中で 180°
+    }
     if (ok) {
         Indicator_SetStatus(IND_ALL);
         DelayWatching(SEARCH_GOAL_WAIT_MS);
@@ -1526,9 +1564,14 @@ static bool PrepareFastRoute(const MazePos *goals, uint8_t goal_count) {
     // やめる代わりに遅くして使う)。s_fast_v_turn はここでは見積もりの表示にだけ使い、
     // 走る前に FastTurnSpeeds で選んだ列のぶんを決め直す(同じ列からは同じ速さになる)
     float *vt = s_fast_v_turn;
-    s_run_small_ok = RunPath_FromRouteOpt(&s_route, &prof, false, false, vt, &s_run_small);
+    // スタートは置いた所から止まらずに走り出し、ゴールは区画の中を一番遠くまで進んで止まる(斜めのままも入れる)。
+    // 時間は規定の時間(スタートの区画を出てからゴールの区画に入るまで)で比べる(RunPath_FromRouteGoal。2026-12-16)
+    RunGoal goal;
+    const RunGoal *gp = RunGoal_ForRoute(&s_route, &s_map, WALL_VIEW_KNOWN, goals, goal_count, start, DIR_NORTH, &goal)
+                            ? &goal : NULL;
+    s_run_small_ok = RunPath_FromRouteGoal(&s_route, &prof, false, false, gp, vt, &s_run_small);
     s_route_est_by_type[1] = PrintRunList("small", &s_run_small, s_run_small_ok, &prof, vt);
-    s_run_large_ok = RunPath_FromRouteOpt(&s_route, &prof, true, false, vt, &s_run_large);
+    s_run_large_ok = RunPath_FromRouteGoal(&s_route, &prof, true, false, gp, vt, &s_run_large);
     s_route_est_by_type[2] = PrintRunList("large", &s_run_large, s_run_large_ok, &prof, vt);
 
     // 斜め: 作り方の違う候補をいくつか作って、見積もりの時間が一番短いものを採る(2026-12-10)。
@@ -1562,9 +1605,12 @@ static bool PrepareFastRoute(const MazePos *goals, uint8_t goal_count) {
             if (!DiagRoute_BuildRoute(&s_diag_solver, start, DIR_NORTH, &s_diag_route)) continue;
             src = &s_diag_route;
         }
-        if (!RunPath_FromRouteOpt(src, &prof, kDiagCands[c].use_large, true, vt, &trial)) continue;
+        RunGoal dgoal; // 斜めのコストの経路は、違うゴールの区画に入ることもある
+        const RunGoal *dgp =
+            RunGoal_ForRoute(src, &s_map, WALL_VIEW_KNOWN, goals, goal_count, start, DIR_NORTH, &dgoal) ? &dgoal : NULL;
+        if (!RunPath_FromRouteGoal(src, &prof, kDiagCands[c].use_large, true, dgp, vt, &trial)) continue;
         float total = 0.0f;
-        bool fits = RunList_EstimateTimeSpeeds(&trial, &prof, 0.0f, 0.0f, vt, &total, NULL, NULL);
+        bool fits = RunList_EstimateRace(&trial, &prof, vt, &total, NULL, NULL, NULL);
         printf("[%s] %.3f s%s\r\n", kDiagCands[c].name, total, fits ? "" : " (accel!)");
         // 加速度が足りる方を優先し、同じなら時間が短い方
         if (!s_run_diag_ok || (fits && !best_fits) || (fits == best_fits && total < best)) {
@@ -1904,9 +1950,8 @@ static bool FastRunAndReturn(uint8_t type, const MazePos *goals, uint8_t goal_co
         return false;
     }
 
-    MazePos pos;
-    Direction heading;
-    RouteEnd(&pos, &heading); // ゴールの区画と、着いたときの向き(180° 回ったので今は逆向き)
+    MazePos pos = s_fast_end_pos;          // ゴールの区画と、着いたときの向き(180° 回ったので今は逆向き。
+    Direction heading = s_fast_end_heading; // RunFastSlalom が書く。一番遠い区画・斜めで止まった後の向き)
     if (!full_back) {
         s_search_v = LONG_LOG_RETURN_V_MM_S;
         s_search_turn_v = LONG_LOG_RETURN_V_MM_S;

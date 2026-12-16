@@ -20,12 +20,16 @@
 //   --full-diag              全面探索で確かめる最短経路を、斜めのコスト(--diag-cost)で選ぶ(遠回りの長い斜めも見に行く)
 //   --fix-turn-v             最短走行の旋回の速さを、種類ごとの1つだけにする(既定は指令ごとに決める。RunPath_FromRouteOpt)
 //   --one-diag               斜めの指令の列の候補を1つ(--diag-cost の経路 + 大回り)だけにする(既定は候補4つから速い方を選ぶ)
+//   --center-ends            コストの経路の最短走行を、前(2026-12-16 まで)の作り方にする(スタートの中心で止まってから出て、
+//                            最初に入ったゴールの区画の中心で止まる。斜めのままゴールに入らない)。時間は同じ規定の時間で数える
 //   --diag-cost N            斜めの経路を選ぶときの、ジグザグを続ける1区画のコスト(直進の1区画を 10 とした値。既定は params.h の MAZE_COST_DIAG_CELL_X10)
 //   --verbose                1区画ごとに地図を表示する
 //   --sizes                  構造体の大きさを表示して終わる
 // 探索で見つけた経路の評価(最短走行のコスト)は、常に params.h のコストで計算する。
 // 探索のコストを変えても、比べる物差しは変わらない。
 // 時間は計算上の速さの運動だけで数える(滑りは考えない。ideal_time.h。mouse maze sim の yuho と同じ)。
+// 最短走行の時間は規定の時間(スタートの区画を出てから、ゴールの区画に入るまで。RunList_EstimateRace。2026-12-16)。
+// スタートでは中心から RUN_START_BACK_MM 手前に置いて止まらずに走り、ゴールでは区画の中を一番遠くまで進んで止まる。
 //
 // 迷路ファイルの形式 (micromouseonline/mazefiles の classic と同じ):
 //   北(上)から 2*MAZE_SIZE+1 行。角は 'o' か '+'、横の壁は "---"、縦の壁は '|'。
@@ -72,6 +76,7 @@ static CommandList s_diag_route;
 static float s_v_turn[RUN_LIST_MAX];  // 指令ごとの旋回の速さ(RunPath_FromRouteOpt が決める)
 static bool s_opt_turn_v = true;      // 旋回の速さを指令ごとに決める(--fix-turn-v で種類ごとの速さだけにする)
 static bool s_one_diag = false;       // 斜めの候補を1つ(--diag-cost の経路 + 大回り)だけにする(--one-diag)
+static bool s_center_ends = false;    // コストの経路の最短走行を前の作り方にする(--center-ends)
 static uint16_t s_diag_cost = MAZE_COST_DIAG_CELL_X10; // --diag-cost
 static bool s_full_diag = false;                       // --full-diag
 static DiagRouteSolver s_full_diag_solver;
@@ -136,6 +141,9 @@ static void PrintRunList(const char *title, const RunList *list, const float *ti
                    (double)times[i]);
         }
     }
+    // 走り出す所と、ゴールの境目(最後の直進の終わりからこれだけ手前。時間はここまで数える)
+    printf("(start %.0f mm before the center, goal line %u before the stop)\n", (double)list->start_mm,
+           (unsigned)list->goal_tail);
 }
 
 // 最短走行の指令の列を区画の経路に戻して本当の迷路(truth)で走らせ、壁にぶつからずにゴールで止まるかを確かめる
@@ -174,8 +182,7 @@ static float TimeOptimalRun(const WallMap *map, const WallMap *truth, bool print
     float total;
     float times[RUN_LIST_MAX];
     // 旋回の速さは種類ごとに1つではない(TimeDijkstra が指令ごとに決める)ので、その速さで数える
-    bool ok = RunList_EstimateTimeSpeeds(&s_run, &prof, 0.0f, 0.0f, TimeDijkstra_RunSpeeds(&s_time_solver),
-                                         &total, times, NULL);
+    bool ok = RunList_EstimateRace(&s_run, &prof, TimeDijkstra_RunSpeeds(&s_time_solver), &total, NULL, times, NULL);
     if (print) PrintRunList(use_diag ? "fastest-run commands (time-optimal with diagonal)" : "fastest-run commands (time-optimal)",
                             &s_run, times);
 
@@ -340,16 +347,23 @@ static Result RunOne(const WallMap *truth, const SimConfig *cfg, bool verbose, b
 
     // --- 最短走行の指令に置き換えて、走行時間を見積もる ---
     RunProfile prof = s_prof;
+    // ゴールでの止まり方(--center-ends なら前の作り方: ゴールの区画の中心で止まり、スタートの中心で止まってから出る)
+    RunGoal goal;
+    const RunGoal *gp = NULL;
+    if (!s_center_ends &&
+        RunGoal_ForRoute(&s_route, &s_map, WALL_VIEW_KNOWN, s_goals, s_goal_count, kSimStart, DIR_NORTH, &goal)) {
+        gp = &goal;
+    }
     for (int large = 0; large <= 1; large++) {
         float total;
         float times[RUN_LIST_MAX];
         float *t = large ? &r.time_large : &r.time_small;
         float *vt = s_opt_turn_v ? s_v_turn : NULL;
-        if (!RunPath_FromRouteOpt(&s_route, &prof, large != 0, false, vt, &s_run)) {
+        if (!RunPath_FromRouteGoal(&s_route, &prof, large != 0, false, gp, vt, &s_run)) {
             if (!quiet) printf("could not convert the route to run commands\n");
             continue;
         }
-        bool ok = RunList_EstimateTimeSpeeds(&s_run, &prof, 0.0f, 0.0f, vt, &total, times, NULL);
+        bool ok = RunList_EstimateRace(&s_run, &prof, vt, &total, NULL, times, NULL);
         *t = ok ? total : -1.0f;
         if (!quiet && large) {
             PrintRunList("fastest-run commands (route above, large turns)", &s_run, times);
@@ -360,7 +374,7 @@ static Result RunOne(const WallMap *truth, const SimConfig *cfg, bool verbose, b
     // --- 同じ経路を、曲がる区画の真ん中で止まって超信地旋回する(時間は直進だけ) ---
     if (RunPath_FromRoutePivot(&s_route, &s_run)) {
         float total;
-        r.time_pivot = RunList_EstimateTime(&s_run, &prof, &total, NULL, NULL) ? total : -1.0f;
+        r.time_pivot = RunList_EstimateRace(&s_run, &prof, NULL, &total, NULL, NULL, NULL) ? total : -1.0f;
     }
 
     // --- 斜め: 作り方の違う候補を作って、見積もりの時間が一番短いものを採る(実機の PrepareFastRoute と同じ) ---
@@ -390,9 +404,15 @@ static Result RunOne(const WallMap *truth, const SimConfig *cfg, bool verbose, b
             if (!DiagRoute_BuildRoute(&s_diag_solver, kSimStart, DIR_NORTH, &s_diag_route)) continue;
             src = &s_diag_route;
         }
-        if (!RunPath_FromRouteOpt(src, &prof, kDiagCands[c].use_large, true, diag_vt, &trial)) continue;
+        RunGoal dgoal;
+        const RunGoal *dgp = NULL;
+        if (!s_center_ends &&
+            RunGoal_ForRoute(src, &s_map, WALL_VIEW_KNOWN, s_goals, s_goal_count, kSimStart, DIR_NORTH, &dgoal)) {
+            dgp = &dgoal;
+        }
+        if (!RunPath_FromRouteGoal(src, &prof, kDiagCands[c].use_large, true, dgp, diag_vt, &trial)) continue;
         float t = 0.0f;
-        bool f = RunList_EstimateTimeSpeeds(&trial, &prof, 0.0f, 0.0f, diag_vt, &t, NULL, NULL);
+        bool f = RunList_EstimateRace(&trial, &prof, diag_vt, &t, NULL, NULL, NULL);
         if (!quiet) printf("[%s] %.3f s%s\n", kDiagCands[c].name, (double)t, f ? "" : " (accel!)");
         if (best_c < 0 || (f && !best_fits) || (f == best_fits && t < best)) {
             s_run = trial;
@@ -406,7 +426,7 @@ static Result RunOne(const WallMap *truth, const SimConfig *cfg, bool verbose, b
         float times[RUN_LIST_MAX];
         // diag_vt は最後に試した候補の速さなので、採った列のぶんを入れ直す
         if (diag_vt != NULL) RunList_OptimizeTurnSpeeds(&s_run, &prof, 0.0f, 0.0f, diag_vt);
-        bool ok = RunList_EstimateTimeSpeeds(&s_run, &prof, 0.0f, 0.0f, diag_vt, &total, times, NULL);
+        bool ok = RunList_EstimateRace(&s_run, &prof, diag_vt, &total, NULL, times, NULL);
         if (!quiet) printf("diag: chose %s (%.3f s)\n", kDiagCands[best_c].name, (double)best);
         r.time_diag = ok ? total : -1.0f;
         for (uint16_t i = 0; i < s_run.count; i++) {
@@ -673,6 +693,8 @@ int main(int argc, char **argv) {
             s_opt_turn_v = false;
         } else if (strcmp(argv[i], "--one-diag") == 0) {
             s_one_diag = true;
+        } else if (strcmp(argv[i], "--center-ends") == 0) {
+            s_center_ends = true;
         } else if (strcmp(argv[i], "--verbose") == 0) {
             verbose = true;
         } else if (strcmp(argv[i], "--sizes") == 0) {
@@ -686,6 +708,7 @@ int main(int argc, char **argv) {
         }
     }
     if (!CheckCostFits("goal", &cfg.goal_cost) || !CheckCostFits("back", &cfg.back_cost)) return 2;
+    if (s_center_ends) s_prof.start_mm = 0.0f; // スタートの中心で止まってから出る
     {
         static const char *const kScope[] = { "round", "oneway", "full" };
         printf("search: %s, v %.0f / turn %.0f mm/s, accel %.0f | fast run: v %.0f, accel %.0f, "

@@ -453,12 +453,17 @@ MSIM_EXPORT int msim_run_plan(int kind, const MsimMaze *maze, MsimRun *out, int 
             Dijkstra_Compute(&s_solver, map, WALL_VIEW_KNOWN, NULL, s_goals, s_goal_count);
             if (!Dijkstra_BuildRoute(&s_solver, s_start, DIR_NORTH, true, &s_route)) return 0;
         }
-        // 旋回の速さは指令ごとに決める(実機の最短走行と同じ。RunPath_FromRouteOpt)
+        // 旋回の速さは指令ごとに決める(実機の最短走行と同じ。RunPath_FromRouteGoal)。
+        // スタートは置いた所から止まらずに走り、ゴールは区画の中を一番遠くまで進んで止まる(斜めのままも入る。2026-12-16)
         static float cost_v_turn[RUN_LIST_MAX];
+        RunGoal goal;
+        const RunGoal *gp =
+            RunGoal_ForRoute(&s_route, map, WALL_VIEW_KNOWN, s_goals, s_goal_count, s_start, DIR_NORTH, &goal) ? &goal
+                                                                                                          : NULL;
         bool ok = (s_turn_mode == TURN_PIVOT)
                       ? RunPath_FromRoutePivot(&s_route, &s_run)
-                      : RunPath_FromRouteOpt(&s_route, &prof, s_turn_mode != TURN_SMALL,
-                                             s_turn_mode == TURN_DIAG, cost_v_turn, &s_run);
+                      : RunPath_FromRouteGoal(&s_route, &prof, s_turn_mode != TURN_SMALL,
+                                              s_turn_mode == TURN_DIAG, gp, cost_v_turn, &s_run);
         if (!ok) return 0;
         if (s_turn_mode != TURN_PIVOT) v_turn = cost_v_turn;
         static const char *const kNames[] = { "cost + pivot", "cost + small", "cost + large", "cost + diag" };
@@ -476,7 +481,8 @@ MSIM_EXPORT int msim_run_plan(int kind, const MsimMaze *maze, MsimRun *out, int 
     }
     static float t[RUN_LIST_MAX];
     float total = 0.0f;
-    info->feasible = RunList_EstimateTimeSpeeds(&s_run, &prof, 0.0f, 0.0f, v_turn, &total, t, NULL) ? 1 : 0;
+    // 時間は規定の時間(スタートの区画を出てからゴールの区画に入るまで。指令ごとの時間は止まるまでの動き)
+    info->feasible = RunList_EstimateRace(&s_run, &prof, v_turn, &total, NULL, t, NULL) ? 1 : 0;
     info->total_s = total;
     info->accel = prof.accel;
     info->vmax = prof.vmax;
