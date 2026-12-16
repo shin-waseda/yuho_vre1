@@ -7,6 +7,8 @@ SD の中身 (Core/Src/interface/sdcard.c):
 どちらも logs/<dir>/<file> に置く (sent/ は外す。get_log.py で受け取ったときと同じ場所)。
 
 - 同じ名前で中身も同じファイルが logs/ にあれば取り込まない (何度実行してもよい)。
+  「中身も同じ」は、大きさと先頭・末尾の 64KB で見る (2026-12-16。前は SD のファイルを毎回全部読んで比べていて、
+  取り込み済みのログが溜まるほど遅かった)。全部読んで比べるなら --verify。
 - 同じ名前で中身が違えば、上書きせず _dup1, _dup2 ... を付ける (get_log.save_file と同じ)。
 - .bin は隣に同じ名前の .csv を作る (get_log.ylog_to_csv と同じ。ev_text 付き)。
 - SD のファイルは消さない・動かさない (読むだけ)。
@@ -16,6 +18,7 @@ SD の中身 (Core/Src/interface/sdcard.c):
     python tools/sd_import.py D:           # ドライブを決める
     python tools/sd_import.py --wait       # SD カードが挿されるまで待ってから取り込む
     python tools/sd_import.py --dry-run    # 何を取り込むかを表示するだけ
+    python tools/sd_import.py --verify     # 取り込み済みかを、中身を全部読んで比べる (遅い)
 """
 
 import argparse
@@ -34,6 +37,7 @@ SENT_DIR = "sent"
 LOG_EXTS = (".bin", ".csv")
 LOG_NAME = re.compile(r"^.+_\d{4}\.(bin|csv)$", re.I)  # sdcard.c の "%s/%s_%04lu.%s"
 SKIP_DIRS = {"system volume information", "$recycle.bin"}
+QUICK_BYTES = 64 * 1024  # 取り込み済みかを見るときに比べる、先頭と末尾の長さ
 
 
 def removable_drives():
@@ -101,30 +105,68 @@ def find_sd(drive=None):
     return None, "SD カードが見つからない"
 
 
-def import_logs(sd: Path, out_root: Path, dry_run=False):
+def dest_path(out_root: Path, rel: str) -> Path:
+    """rel を置く logs/ の下のパス (get_log.save_file と同じ名前の直し方)。"""
+    parts = [get_log.safe_name(p, "_") for p in rel.replace("\\", "/").split("/") if p not in ("", ".", "..")]
+    return out_root.joinpath(*(parts or ["unnamed"]))
+
+
+def head_tail(path: Path, size: int):
+    """ファイルの先頭と末尾の QUICK_BYTES (短ければ全部)。"""
+    with open(path, "rb") as f:
+        if size <= 2 * QUICK_BYTES:
+            return f.read(), b""
+        head = f.read(QUICK_BYTES)
+        f.seek(size - QUICK_BYTES)
+        return head, f.read()
+
+
+def already_imported(src: Path, dest: Path, verify=False) -> bool:
+    """同じ名前 (と _dupN) で中身も同じものが logs/ にあるか (save_file が飛ばすか)。
+    ふつうは大きさと先頭・末尾だけを比べる (SD を全部は読まない)。verify なら全部読んで比べる。"""
+    size = src.stat().st_size
+    cands = [dest] + sorted(dest.parent.glob(f"{dest.stem}_dup*{dest.suffix}"))
+    cands = [c for c in cands if c.exists() and c.stat().st_size == size]
+    if not cands:
+        return False
+    if verify:
+        data = src.read_bytes()
+        return any(c.read_bytes() == data for c in cands)
+    key = head_tail(src, size)
+    return any(head_tail(c, size) == key for c in cands)
+
+
+def import_logs(sd: Path, out_root: Path, dry_run=False, verify=False):
     logs = find_logs(sd)
     print(f"SD: {sd}  ログ {len(logs)} 個 → {out_root}")
     n_new = n_skip = n_csv = n_err = 0
     for src, rel in logs:
+        dest = dest_path(out_root, rel)
         try:
-            data = src.read_bytes()
+            size = src.stat().st_size
+            same = already_imported(src, dest, verify)
         except OSError as e:
             print(f"[error] {src}: 読めない ({e})", file=sys.stderr)
             n_err += 1
             continue
         if dry_run:
-            dest = out_root / rel  # save_file と同じく、同じ名前と _dupN の中に同じ中身があれば飛ばす
-            cands = [dest] + sorted(dest.parent.glob(f"{dest.stem}_dup*{dest.suffix}"))
-            same = any(c.exists() and c.read_bytes() == data for c in cands)
-            print(f"[{'skip' if same else 'new '}] {rel} ({len(data)} bytes)")
+            print(f"[{'skip' if same else 'new '}] {rel} ({size} bytes)")
             continue
-        dest = get_log.save_file(out_root, rel, data)
-        if dest is None:
-            n_skip += 1
-            dest = out_root / rel  # 前に取り込んだもの (.csv がなければ作る)
+        saved = None
+        if not same:
+            try:
+                data = src.read_bytes()
+            except OSError as e:
+                print(f"[error] {src}: 読めない ({e})", file=sys.stderr)
+                n_err += 1
+                continue
+            saved = get_log.save_file(out_root, rel, data)  # 全部比べて同じなら None (起きないはず)
+        if saved is None:
+            n_skip += 1  # 前に取り込んだもの (.csv がなければ作る)
             if dest.suffix.lower() != ".bin" or dest.with_suffix(".csv").exists():
                 continue
         else:
+            dest = saved
             n_new += 1
             print(f"[saved] {dest.relative_to(out_root)} ({len(data)} bytes)")
         if dest.suffix.lower() == ".bin":
@@ -147,6 +189,7 @@ def main():
     ap.add_argument("--out", default=str(ROOT / "logs"), help="取り込む先 (既定: リポジトリの logs/)")
     ap.add_argument("--wait", action="store_true", help="SD カードが見つかるまで待つ")
     ap.add_argument("--dry-run", action="store_true", help="取り込むものを表示するだけ")
+    ap.add_argument("--verify", action="store_true", help="取り込み済みかを、中身を全部読んで比べる (遅い)")
     args = ap.parse_args()
 
     sd, why = find_sd(args.drive)
@@ -161,7 +204,7 @@ def main():
     if sd is None:
         print(f"[error] {why}", file=sys.stderr)
         return 1
-    ok = import_logs(sd, Path(args.out), args.dry_run)
+    ok = import_logs(sd, Path(args.out), args.dry_run, args.verify)
     return 0 if ok else 1
 
 
