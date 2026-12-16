@@ -125,6 +125,8 @@ static GyroOffset s_gyro_offset = { 0.0f, 0.0f, 0.0f };
 // ISRが毎tick足し込んで、0になったらゼロ点を更新する。
 static volatile uint32_t s_gyro_cal_ticks_left = 0;
 static float s_gyro_cal_sum = 0.0f;
+static float s_gyro_cal_sum_x = 0.0f; // X・Y もいっしょに測る(ログに残すだけ。2026-12-16 に起動時の補正をやめたため)
+static float s_gyro_cal_sum_y = 0.0f;
 static uint32_t s_gyro_cal_count = 0;
 static ControlDebug s_dbg;
 // 走っている途中で止まっている間に、ジャイロ Z のゼロ点を測り直す(ISRからのみ触る)
@@ -139,7 +141,9 @@ void App_ControlLoop_Init(void) {
     s_vs_integral = 0.0f;
     DriveModel_Reset(&s_model);
     FailSafe_Init();
-    s_gyro_offset = Gyro_GetOffset(); // Gyro_CalibrateBlocking()後に呼ばれる前提
+    // 起動時のゼロ点補正(Gyro_CalibrateBlocking)は 2026-12-16 にやめた(手で持っていて意味がなく、どのモードも走る前に
+    // App_RecalibrateGyroZ で測り直すため)。測り直すまではゼロ点 0
+    s_gyro_offset = Gyro_GetOffset();
     GyroBias_Init(&s_bias_est);
     s_actual.left_mm_s = 0.0f;
     s_actual.right_mm_s = 0.0f;
@@ -499,6 +503,8 @@ float App_RecalibrateGyroZ(uint32_t ms) {
     uint32_t ticks = (uint32_t)((float)ms / (CONTROL_DT_S * 1000.0f));
     if (ticks == 0) ticks = 1;
     s_gyro_cal_sum = 0.0f;
+    s_gyro_cal_sum_x = 0.0f;
+    s_gyro_cal_sum_y = 0.0f;
     s_gyro_cal_count = 0;
     s_gyro_cal_ticks_left = ticks; // 最後に書く(ここからISRが足し込み始める)
 
@@ -553,14 +559,18 @@ void App_ControlTick(void) {
     s_gyro_raw = imu.gyro;
     if (s_gyro_cal_ticks_left > 0) {
         s_gyro_cal_sum += (float)s_gyro_raw.z;
+        s_gyro_cal_sum_x += (float)s_gyro_raw.x;
+        s_gyro_cal_sum_y += (float)s_gyro_raw.y;
         s_gyro_cal_count++;
         if (--s_gyro_cal_ticks_left == 0) {
             s_gyro_offset.z = s_gyro_cal_sum / (float)s_gyro_cal_count;
+            s_gyro_offset.x = s_gyro_cal_sum_x / (float)s_gyro_cal_count;
+            s_gyro_offset.y = s_gyro_cal_sum_y / (float)s_gyro_cal_count;
         }
     }
     s_gyro_z_dps = GYRO_Z_SIGN * ((float)s_gyro_raw.z - s_gyro_offset.z) / GYRO_SENSITIVITY_LSB_PER_DPS;
     {
-        // 機体の座標(x 前、y 左、z 上)の物理量にする。ジャイロのゼロ点は起動時の値(Z は測り直した値)。
+        // 機体の座標(x 前、y 左、z 上)の物理量にする。ジャイロのゼロ点は走る前に測り直した値(App_RecalibrateGyroZ)。
         // 加速度は重力を含んだまま(止まって水平なら acc_z が約 +9.8)
         ImuCalib cal = { .gyro_bias = { s_gyro_offset.x, s_gyro_offset.y, s_gyro_offset.z } };
         int16_t acc_raw[3] = { imu.accel.x, imu.accel.y, imu.accel.z };
