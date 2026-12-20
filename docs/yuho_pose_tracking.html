@@ -1,0 +1,866 @@
+<meta charset="utf-8">
+<title>yuho の姿勢追従を読む</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=BIZ+UDGothic&amp;family=Dela+Gothic+One&amp;family=JetBrains+Mono:wght@400;600&amp;family=Zen+Kaku+Gothic+New:wght@400;500;700&amp;display=swap">
+<style>
+/* 色: 目標・指令の側を青(think)，機体・実測の側を赤(move)，姿勢のずれを消す外側のループを緑(ok)．
+   yuho_model.html と同じ色の札．数式は KaTeX をやめて HTML で組んである(外部の CSS に頼らないため) */
+:root {
+  --bg: #f3f5f8;
+  --surface: #ffffff;
+  --ink: #181c24;
+  --ink-2: #4b5363;
+  --line: #d5dae3;
+  --think: #2a57b0;
+  --move: #c0392b;
+  --ok: #2e7d4f;
+  --think-tint: #e7eefb;
+  --move-tint: #fbe9e6;
+  --ok-tint: #e6f3ea;
+  --warn-tint: #fdf3dc;
+  --warn: #9a6700;
+  --code-bg: #eceff4;
+  --f-display: "Dela Gothic One", "Zen Kaku Gothic New", "Hiragino Sans", "Yu Gothic", sans-serif;
+  --f-body: "Zen Kaku Gothic New", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", "Meiryo", sans-serif;
+  --f-mono: "JetBrains Mono", "BIZ UDGothic", ui-monospace, "Consolas", monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #101319; --surface: #171b23; --ink: #e4e7ed; --ink-2: #a2aab9; --line: #2a303b;
+    --think: #86a8ff; --move: #ff8b7b; --ok: #8fd6a6;
+    --think-tint: #1a2540; --move-tint: #3a1d1a; --ok-tint: #17301f; --warn-tint: #352a10; --warn: #e6bf72;
+    --code-bg: #141821;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #101319; --surface: #171b23; --ink: #e4e7ed; --ink-2: #a2aab9; --line: #2a303b;
+  --think: #86a8ff; --move: #ff8b7b; --ok: #8fd6a6;
+  --think-tint: #1a2540; --move-tint: #3a1d1a; --ok-tint: #17301f; --warn-tint: #352a10; --warn: #e6bf72;
+  --code-bg: #141821;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--f-body);
+  font-size: 1rem;
+  line-height: 1.85;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 0 4rem;
+}
+main { max-width: 46rem; margin: 0 auto; }
+header.hero { max-width: 46rem; margin: 0 auto; padding-block: 3rem 1.5rem; }
+header.hero h1 { font-family: var(--f-display); font-weight: 400; font-size: 2.1rem; line-height: 1.3; margin: 0 0 .6rem; text-wrap: balance; }
+header.hero p { color: var(--ink-2); margin: 0; }
+h2 { font-family: var(--f-display); font-weight: 400; font-size: 1.45rem; line-height: 1.4; margin: 2.8rem 0 .8rem; padding-bottom: .3rem; border-bottom: 2px solid var(--line); text-wrap: balance; }
+h3 { font-size: 1.12rem; margin: 1.8rem 0 .5rem; color: var(--think); }
+h4 { font-size: 1rem; margin: 1.2rem 0 .3rem; }
+p { margin: .7rem 0; }
+code { font-family: var(--f-mono); background: var(--code-bg); padding: .1rem .35rem; border-radius: 4px; font-size: .9em; }
+pre { background: var(--code-bg); border-radius: 8px; padding: .8rem 1rem; overflow-x: auto; font-size: .85rem; line-height: 1.6; }
+pre code { background: none; padding: 0; }
+ul, ol { padding-left: 1.4rem; }
+li { margin: .25rem 0; }
+a { color: var(--think); }
+var { font-family: "Times New Roman", "Noto Serif", serif; font-style: italic; }
+
+/* 数式(外部のライブラリを使わずに組む) */
+.eq {
+  background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--think);
+  border-radius: 8px; padding: .7rem 1rem; margin: 1.1rem 0; overflow-x: auto;
+  font-family: var(--f-mono); font-size: .95rem; line-height: 2.1; white-space: nowrap;
+}
+.eq .cm { color: var(--ink-2); font-family: var(--f-body); font-size: .85rem; }
+.eq.plain { border-left-color: var(--ink-2); }
+
+nav.toc { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: .8rem 1.2rem; margin: 1rem 0 2rem; }
+nav.toc ol { margin: .3rem 0; padding-left: 1.4rem; }
+nav.toc li { margin: .1rem 0; }
+nav.toc ul { list-style: none; padding-left: .2rem; margin: .1rem 0; font-size: .92rem; }
+.small { font-size: .85rem; color: var(--ink-2); }
+
+.table-wrap { overflow-x: auto; margin: 1rem 0; }
+table { border-collapse: collapse; width: 100%; background: var(--surface); font-size: .92rem; }
+th, td { border: 1px solid var(--line); padding: .4rem .6rem; text-align: left; vertical-align: top; }
+th { background: var(--code-bg); font-weight: 700; }
+td.num { text-align: right; font-family: var(--f-mono); white-space: nowrap; font-variant-numeric: tabular-nums; }
+td.c { text-align: center; }
+
+.box { border-radius: 10px; padding: .9rem 1.1rem; margin: 1.2rem 0; border-left: 5px solid; }
+.box > .label { font-weight: 700; font-size: .9rem; display: block; margin-bottom: .2rem; }
+.box p:first-of-type { margin-top: .2rem; }
+.box p:last-child { margin-bottom: 0; }
+.note { background: var(--think-tint); border-color: var(--think); }
+.note > .label { color: var(--think); }
+.key { background: var(--ok-tint); border-color: var(--ok); }
+.key > .label { color: var(--ok); }
+.warn { background: var(--warn-tint); border-color: var(--warn); }
+.warn > .label { color: var(--warn); }
+
+figure { margin: 1.5rem 0; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: .8rem; }
+figure svg { width: 100%; max-width: 100%; height: auto; display: block; }
+figcaption { font-size: .88rem; color: var(--ink-2); margin-top: .4rem; }
+
+/* SVG の色はページの色の札から取る(暗い画面でも読めるように) */
+svg text { fill: var(--ink); font-family: var(--f-body); font-size: 14px; }
+svg text.small { font-size: 12px; fill: var(--ink-2); }
+svg text.blue { fill: var(--think); }
+svg text.red { fill: var(--move); }
+svg text.green { fill: var(--ok); }
+svg .ln { stroke: var(--ink); fill: none; stroke-width: 1.6; }
+svg .ln2 { stroke: var(--ink-2); fill: none; stroke-width: 1.2; }
+svg .dash { stroke: var(--ink-2); fill: none; stroke-width: 1.2; stroke-dasharray: 5 4; }
+svg .blue { stroke: var(--think); }
+svg .red { stroke: var(--move); }
+svg .green { stroke: var(--ok); }
+svg .box-b { fill: var(--think-tint); stroke: var(--think); stroke-width: 1.6; }
+svg .box-r { fill: var(--move-tint); stroke: var(--move); stroke-width: 1.6; }
+svg .box-n { fill: var(--surface); stroke: var(--ink); stroke-width: 1.6; }
+svg .box-g { fill: var(--ok-tint); stroke: var(--ok); stroke-width: 1.6; }
+svg .fill-ink { fill: var(--ink); }
+svg .fill-blue { fill: var(--think); }
+svg .fill-red { fill: var(--move); }
+svg .fill-green { fill: var(--ok); }
+
+.sim { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 1rem; margin: 1.5rem 0; }
+.sim .controls { display: grid; gap: .6rem; grid-template-columns: 1fr; }
+.sim label { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; font-size: .92rem; min-width: 0; }
+.sim label span.name { min-width: 11rem; }
+.sim input[type=range] { flex: 1; min-width: 7rem; accent-color: var(--think); }
+.sim output { font-family: var(--f-mono); min-width: 5.5rem; text-align: right; font-variant-numeric: tabular-nums; }
+.sim .readout { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: .5rem; margin-top: .8rem; }
+.sim .readout div { background: var(--code-bg); border-radius: 8px; padding: .4rem .6rem; font-size: .85rem; }
+.sim .readout b { display: block; font-family: var(--f-mono); font-size: 1.05rem; font-variant-numeric: tabular-nums; }
+
+footer { max-width: 46rem; margin: 3rem auto 0; color: var(--ink-2); font-size: .85rem; }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+
+<header class="hero">
+  <h1>yuho の姿勢追従を読む</h1>
+  <p>「目標の姿勢に機体を乗せ続ける」ために <code>Core/Src/app/control_loop.c</code> が毎 1 ms で何をしているかを，図と式で順に追うページです．目標の姿勢の作り方，推定の姿勢の作り方，ずれの取り方，そのずれを <em>向き</em>・<em>横</em>・<em>前後</em> の 3 つのループでどう消すか，そして何が原理的に直せないかまで．</p>
+</header>
+
+<main>
+
+<nav class="toc" aria-label="目次">
+  <strong>目次</strong>
+  <ol>
+    <li><a href="#what">姿勢追従とは何をしていることか</a>
+      <ul><li><a href="#terms">— 位置追従・経路追従・軌道追従との違い</a></li></ul>
+    </li>
+    <li><a href="#ref">目標の姿勢を作る</a></li>
+    <li><a href="#est">推定の姿勢を作る</a></li>
+    <li><a href="#err">ずれを取る(2 次元 → 前後と横)</a></li>
+    <li><a href="#angle">向きのループ(ジャイロ)</a></li>
+    <li><a href="#lat">横のループ(Δθ = −e/L)</a></li>
+    <li><a href="#along">前後のループ(位置のループ)</a></li>
+    <li><a href="#sim">さわって確かめる(横のずれの収束)</a></li>
+    <li><a href="#when">どの場面でどれが効くか</a></li>
+    <li><a href="#pivot">超信地旋回の合わせ込み</a></li>
+    <li><a href="#limit">追従のずれが 0 でも，本当の位置はずれる</a></li>
+    <li><a href="#log">ログでの見方・パラメータ一覧</a></li>
+  </ol>
+</nav>
+
+<h2 id="what">1. 姿勢追従とは何をしていることか</h2>
+
+<p>「姿勢」はここでは <strong>位置 (x, y) と向き θ</strong> の 3 つをまとめた言い方です．yuho の制御は，ひとことで言えばこうなっています．</p>
+
+<div class="box key">
+  <span class="label">やっていること</span>
+  <p>毎 tick，<strong>目標の姿勢</strong>（指令だけから積んだ「こうあるべき」）と <strong>推定の姿勢</strong>（センサーから積んだ「たぶんこうなっている」）を別々に持ち，その差を<strong>向き・横・前後</strong>の 3 方向に分けて，それぞれ別の手だてで 0 に近づける．</p>
+</div>
+
+<p>目標と実測を <em>別々に積む</em> のがポイントです．車輪速度だけを合わせる制御だと，速度のずれが時間とともに積もって位置がずれても誰も気づきません．姿勢追従では，ずれを <em>位置と向きのレベルで</em> 見ているので，途中で少し遅れても最後には同じ場所・同じ向きに戻ってきます．</p>
+
+<p>もうひとつの柱が <strong>2 自由度制御</strong>です．FF（フィードフォワード，モデルの逆）は<strong>プロファイルの目標だけ</strong>から作り，補正は一切混ぜません．補正は全部 FB（フィードバック）が受け持ちます．</p>
+
+<pre><code>// control_loop.c の ---- 目標(SI) ----
+// FF はプロファイルの目標だけから計算する(2自由度制御．補正は FB が受け持つ)．
+float v_ref = s_target_mm_s * MM_TO_M;                      // FF 用
+float v_cmd = (s_target_mm_s + pos_corr) * MM_TO_M;         // FB の目標(補正込み)</code></pre>
+
+<p>こう分けておくと，「速く走れないのはモデル（FF）が足りないのか，追従（FB）が弱いのか」がログで切り分けられます（<code>fb_s</code> が大きければ FF の不足分がそこに出ている）．</p>
+
+<figure>
+<svg viewBox="0 0 780 600" role="img" aria-label="姿勢追従の信号の流れ">
+  <defs>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="context-stroke"/>
+    </marker>
+  </defs>
+
+  <rect x="250" y="10" width="260" height="46" rx="8" class="box-b"/>
+  <text x="380" y="30" text-anchor="middle" class="blue">走行プロファイル(台形)</text>
+  <text x="380" y="48" text-anchor="middle" class="small">v_ref・ω_ref・a_ref・α_ref</text>
+
+  <rect x="20" y="88" width="300" height="62" rx="8" class="box-b"/>
+  <text x="170" y="108" text-anchor="middle" class="blue">目標の姿勢を積む</text>
+  <text x="170" y="127" text-anchor="middle" class="small">θ_ref += ω_ref·dt</text>
+  <text x="170" y="144" text-anchor="middle" class="small">(x,y)_ref += v_ref·dt·(cos, sin)θ_ref</text>
+
+  <rect x="430" y="88" width="260" height="62" rx="8" class="box-r"/>
+  <text x="560" y="108" text-anchor="middle" class="red">推定の姿勢を積む</text>
+  <text x="560" y="127" text-anchor="middle" class="small">θ = ∫ジャイロ，v = 車輪の平均</text>
+  <text x="560" y="144" text-anchor="middle" class="small">(x,y)_est(β と −ω·lx 込み)</text>
+
+  <rect x="200" y="180" width="360" height="50" rx="8" class="box-n"/>
+  <text x="380" y="200" text-anchor="middle">ずれ = 推定 − 目標 を θ_ref に投影</text>
+  <text x="380" y="219" text-anchor="middle" class="small">前後 e_along ／ 横 e_lat ／ 向き θ_ref − θ</text>
+
+  <rect x="20" y="256" width="230" height="62" rx="8" class="box-g"/>
+  <text x="135" y="277" text-anchor="middle" class="green">横のループ</text>
+  <text x="135" y="296" text-anchor="middle" class="small">Δθ = −e_lat / L</text>
+  <text x="135" y="312" text-anchor="middle" class="small">上限 3°・30 dps</text>
+
+  <rect x="290" y="256" width="230" height="62" rx="8" class="box-g"/>
+  <text x="405" y="277" text-anchor="middle" class="green">位置のループ</text>
+  <text x="405" y="296" text-anchor="middle" class="small">v_cmd = v_ref + K_p·e_along</text>
+  <text x="405" y="312" text-anchor="middle" class="small">上限 200 mm/s</text>
+
+  <rect x="560" y="256" width="180" height="62" rx="8" class="box-b"/>
+  <text x="650" y="282" text-anchor="middle" class="blue">FF(モデルの逆)</text>
+  <text x="650" y="301" text-anchor="middle" class="small">V_s,ff・V_d,ff</text>
+
+  <rect x="20" y="344" width="230" height="62" rx="8" class="box-n"/>
+  <text x="135" y="365" text-anchor="middle">向きの FB(PD)</text>
+  <text x="135" y="384" text-anchor="middle" class="small">K_ω(ω_ref−ω)</text>
+  <text x="135" y="400" text-anchor="middle" class="small">+ K_θ(θ_ref+Δθ−θ)</text>
+
+  <rect x="290" y="344" width="230" height="62" rx="8" class="box-n"/>
+  <text x="405" y="365" text-anchor="middle">並進の FB(PI)</text>
+  <text x="405" y="384" text-anchor="middle" class="small">K_p·e + K_i∫e dt</text>
+  <text x="405" y="400" text-anchor="middle" class="small">e = v_cmd − v</text>
+
+  <rect x="180" y="434" width="400" height="48" rx="8" class="box-n"/>
+  <text x="380" y="454" text-anchor="middle">V_L = V_s − V_d，V_R = V_s + V_d</text>
+  <text x="380" y="472" text-anchor="middle" class="small">PWM = V ÷ 電池の電圧</text>
+
+  <rect x="250" y="512" width="260" height="48" rx="8" class="box-r"/>
+  <text x="380" y="542" text-anchor="middle" class="red">機体(モータ・車輪・床)</text>
+
+  <path d="M380,56 L380,72 L170,72 L170,88" class="ln2" marker-end="url(#ar)"/>
+  <path d="M510,32 L720,32 L720,256" class="ln2 blue" marker-end="url(#ar)"/>
+  <path d="M170,150 L170,164 L300,164 L300,180" class="ln2" marker-end="url(#ar)"/>
+  <path d="M560,150 L560,164 L460,164 L460,180" class="ln2" marker-end="url(#ar)"/>
+  <path d="M300,230 L300,244 L135,244 L135,256" class="ln2" marker-end="url(#ar)"/>
+  <path d="M460,230 L460,244 L405,244 L405,256" class="ln2" marker-end="url(#ar)"/>
+  <path d="M135,318 L135,344" class="ln2" marker-end="url(#ar)"/>
+  <path d="M405,318 L405,344" class="ln2" marker-end="url(#ar)"/>
+  <path d="M135,406 L135,420 L280,420 L280,434" class="ln2" marker-end="url(#ar)"/>
+  <path d="M405,406 L405,434" class="ln2" marker-end="url(#ar)"/>
+  <path d="M650,318 L650,420 L480,420 L480,434" class="ln2 blue" marker-end="url(#ar)"/>
+  <path d="M380,482 L380,512" class="ln2" marker-end="url(#ar)"/>
+  <path d="M510,536 L762,536 L762,119 L690,119" class="ln2 red" marker-end="url(#ar)"/>
+  <text x="648" y="530" text-anchor="end" class="small red">エンコーダ・ジャイロ</text>
+</svg>
+<figcaption>青＝目標・指令の側，赤＝機体・実測の側，緑＝姿勢のずれを消す外側のループ．FF（青の長い矢印）はプロファイルから直接電圧へ行き，補正を通らない．</figcaption>
+</figure>
+
+<h3 id="terms">1.1 位置追従・経路追従・軌道追従との違い</h3>
+
+<p>「○○追従」はどれも似た言葉ですが，違うのは <strong>目標として何を与えるか</strong> です．そこが違うと，同じ「ずれ」という言葉の中身も変わります．</p>
+
+<div class="table-wrap">
+<table>
+<thead><tr><th>言い方</th><th>目標として与えるもの</th><th>ずれの中身</th><th>速さ・時刻</th></tr></thead>
+<tbody>
+<tr><td><strong>位置追従</strong><br><span class="small">点整定 / point stabilization</span></td><td>行き先の点を 1 つ（x<sub>d</sub>, y<sub>d</sub>，向きまで決めることもある）．時間の関数ではない</td><td>今の位置と，その点との差</td><td>いつ着くかも，どの道を通るかも自由</td></tr>
+<tr><td><strong>経路追従</strong><br><span class="small">path following</span></td><td>空間の曲線（通る道だけ．時刻の情報を持たない）</td><td>道からの横の距離と，道の向きとの差</td><td>速さは別に決めてよい．「遅れ」という概念がない</td></tr>
+<tr><td><strong>軌道追従</strong><br><span class="small">trajectory tracking</span></td><td>時間の関数（x<sub>d</sub>(t), y<sub>d</sub>(t), θ<sub>d</sub>(t)）．「いつ・どこに」まで決まっている</td><td>その時刻の参照点との差（前後のずれも入る）</td><td>速さは軌道が決めている．遅れはそのままずれ</td></tr>
+<tr><td><strong>姿勢追従</strong><br><span class="small">このページ</span></td><td>位置と向きをまとめて追う，という言い方（pose = 位置 + 向き）</td><td>向き・横・前後の 3 方向</td><td>中身は軌道追従（下記）</td></tr>
+</tbody>
+</table>
+</div>
+
+<figure>
+<svg viewBox="0 0 700 215" role="img" aria-label="位置追従・経路追従・軌道追従の違い">
+  <defs>
+    <marker id="ar4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="context-stroke"/>
+    </marker>
+  </defs>
+
+  <rect x="4" y="26" width="212" height="170" rx="10" class="ln2"/>
+  <text x="110" y="18" text-anchor="middle" class="small">位置追従(点に着く)</text>
+  <path d="M55,95 C 80,70 120,82 146,124" class="dash"/>
+  <path d="M55,95 C 70,132 112,146 147,134" class="dash"/>
+  <g transform="translate(55,95) rotate(-20)"><rect x="-18" y="-12" width="36" height="24" rx="4" class="box-r"/></g>
+  <line x1="138" y1="130" x2="162" y2="130" class="ln green"/>
+  <line x1="150" y1="118" x2="150" y2="142" class="ln green"/>
+  <circle cx="150" cy="130" r="6" class="fill-green"/>
+  <text x="110" y="182" text-anchor="middle" class="small">どの道でも，いつでもよい</text>
+
+  <rect x="242" y="26" width="212" height="170" rx="10" class="ln2"/>
+  <text x="348" y="18" text-anchor="middle" class="small">経路追従(道に乗る)</text>
+  <path d="M258,168 C 300,158 320,100 442,84" class="ln2 blue" stroke-dasharray="7 5"/>
+  <g transform="translate(348,132) rotate(-14)"><rect x="-18" y="-12" width="36" height="24" rx="4" class="box-r"/></g>
+  <path d="M348,132 L354,108" class="dash" style="stroke: var(--ok)"/>
+  <text x="360" y="126" class="small green">e</text>
+  <text x="348" y="182" text-anchor="middle" class="small">いつそこを通るかは自由</text>
+
+  <rect x="480" y="26" width="212" height="170" rx="10" class="ln2"/>
+  <text x="586" y="18" text-anchor="middle" class="small">軌道追従(時刻つきの道)</text>
+  <path d="M496,168 C 538,158 558,100 680,84" class="ln2 blue" stroke-dasharray="7 5"/>
+  <circle cx="520" cy="161" r="4" class="fill-blue"/>
+  <circle cx="551" cy="140" r="4" class="fill-blue"/>
+  <circle cx="600" cy="110" r="5" class="fill-blue"/>
+  <circle cx="650" cy="93" r="4" class="fill-blue"/>
+  <text x="516" y="176" class="small blue">t₁</text>
+  <text x="547" y="156" class="small blue">t₂</text>
+  <text x="604" y="100" class="small blue">t₃(今)</text>
+  <text x="654" y="86" class="small blue">t₄</text>
+  <g transform="translate(572,144) rotate(-16)"><rect x="-18" y="-12" width="36" height="24" rx="4" class="box-r"/></g>
+  <path d="M580,136 L593,117" class="ln green" marker-end="url(#ar4)"/>
+  <text x="556" y="120" text-anchor="middle" class="small green">遅れ</text>
+  <text x="586" y="182" text-anchor="middle" class="small">その時刻にそこに居る</text>
+</svg>
+<figcaption>同じ道でも，時刻の情報が付くかどうかで「ずれ」の意味が変わる．軌道追従では，道の上にいても<strong>遅れていればずれ</strong>になる．</figcaption>
+</figure>
+
+<p><strong>yuho は軌道追従です．</strong>目標の姿勢を毎 tick <em>時間で</em> 進めているからです（<code>θ_ref += ω_ref·dt</code>，<code>pos_ref += v_ref·dt</code>）．だから走りが遅れればそれは前後のずれ <var>e</var><sub>along</sub> として出て，位置のループ（§7）が詰めにいきます．経路追従なら，遅れはそもそも誤差ではありません（道の上にいればよいので，速さは自由）．</p>
+
+<div class="box key">
+  <span class="label">前後は軌道追従，横は経路追従</span>
+  <p>おもしろいのは，yuho が 1 つの制御の中で <strong>2 つの流儀を使い分けている</strong> ことです．前後のずれは<strong>時間</strong>の定数 <code>POSITION_KP</code> [1/s]（0.1 秒で縮む）＝軌道追従の作り，横のずれは<strong>距離</strong>の定数 <code>LATERAL_L_MM</code> [mm]（100 mm で縮む）＝経路追従の作り．<strong>パラメータの単位を見れば，どちらの流儀かが分かります．</strong>横を時間で詰められないのは，車輪が横に動けないから（§6）です．</p>
+</div>
+
+<p><strong>位置追従（点整定）</strong>は，止まったあとに顔を出します．目標が止まれば軌道追従は「点に留まる問題」になり，そこで<strong>横のずれだけはどうにもできない</strong>という形で，非ホロノミック系の整定の難しさがそのまま出ます（止まったまま横へ寄る手がない．一般に，車輪型のような非ホロノミック系は，連続で時不変のフィードバックだけでは点に漸近安定化できないことが知られています — Brockett の条件．直すには切り返しのような，時間とともに変わる動きが要ります）．yuho は切り返しをせず，<strong>横のずれは次の直進に持ち越します</strong>．</p>
+
+<p>ついでに <strong>壁追従</strong>（<code>logic/control/wall_control.c</code>）はどれとも少し違います．参照が自分の推定ではなく<strong>壁そのもの</strong>なので，推定の誤差に引きずられない代わり，壁のない所では何もできません．「迷路の壁に対する経路追従」と言うのが近く，yuho では向きのずらしとして横のずれの FB と足し算で合流します（§5）．</p>
+
+<div class="box warn">
+  <span class="label">用語の注意</span>
+  <p>日本語の「姿勢」は <strong>向きだけ</strong>（attitude）を指すことも多く，「姿勢追従＝向きの追従」のつもりで話す人もいます．位置まで含めることをはっきりさせたいなら「位置姿勢」（pose）と言うのが安全です．このページでは，実装が位置と向きをまとめて 1 つのずれとして扱っているので，その全体を指して「姿勢追従」と呼んでいます．英語で文献を当たるなら <em>trajectory tracking</em>・<em>path following</em>・<em>point stabilization</em> が入口になります．</p>
+</div>
+
+<h2 id="ref">2. 目標の姿勢を作る</h2>
+
+<p>プロファイル（台形）が毎 tick 吐く目標の速さ <var>v</var><sub>ref</sub>・角速度 <var>ω</var><sub>ref</sub> を，そのまま積分したものが目標の姿勢です．</p>
+
+<div class="eq">
+θ<sub>ref</sub> += ω<sub>ref</sub> · Δt<br>
+x<sub>ref</sub> += v<sub>ref</sub> · Δt · cos θ<sub>ref</sub>　　y<sub>ref</sub> += v<sub>ref</sub> · Δt · sin θ<sub>ref</sub>
+</div>
+
+<pre><code>// control_loop.c の ---- 目標の向き ---- / ---- 目標の距離と進んだ距離 ----
+if (control_active) {
+    s_angle_ref_deg += s_target_omega_dps * CONTROL_DT_S;
+    s_pos_ref_mm    += s_target_mm_s * CONTROL_DT_S;
+    s_dist_mm       += 0.5f * (s_actual.left_mm_s + s_actual.right_mm_s) * CONTROL_DT_S;
+    ...
+    s_ref_x += s_target_mm_s * CONTROL_DT_S * cosf(th_r);
+    s_ref_y += s_target_mm_s * CONTROL_DT_S * sinf(th_r);</code></pre>
+
+<p>大事なのは <strong>基準をいつ決めるか</strong> です．ここに意図的な非対称があります．</p>
+
+<div class="table-wrap">
+<table>
+<thead><tr><th>量</th><th>基準を決める瞬間</th><th>制御を無効にしている間</th></tr></thead>
+<tbody>
+<tr><td>目標の向き <code>angle_ref_deg</code></td><td><code>App_ResetGyroAngle()</code>（<strong>走りの始めに 1 回だけ</strong>）</td><td>進めないだけ．今の向きには合わせ直さない → <strong>向きのずれは捨てない</strong></td></tr>
+<tr><td>目標の距離・目標の位置</td><td>制御を有効にした時点</td><td>0 にし続ける → <strong>位置のずれは捨てる</strong></td></tr>
+</tbody>
+</table>
+</div>
+
+<p>向きだけ「覚えている」のは，迷路の軸（北・東・南・西）に対する向きが探索の地図そのものと結びついているからです．途中で制御を切って入れ直しても，機体は「自分は北から 1.8° ずれている」と覚えたままで，次に走り出したときに旋回の FB がそれを引き戻します．一方，位置は止まった所を新しい原点にしてよいので捨てます．</p>
+
+<div class="box warn">
+  <span class="label">やってはいけないこと</span>
+  <p>走っている途中で <code>App_ResetGyroAngle()</code> を呼ぶこと．向きの基準が入れ替わり，それまでの向きのずれが全部「なかったこと」になります．呼ぶのは手で置いて走り出す前の 1 回だけ（<code>search_run.c</code> などの走りの先頭）．</p>
+</div>
+
+<h2 id="est">3. 推定の姿勢を作る</h2>
+
+<p>推定側は，<strong>向きはジャイロ，進んだ距離は左右のエンコーダの平均</strong>という役割分担です．エンコーダから向きを出す（左右の差を使う）ことはしていません．車輪が滑ったり，トレッドの値が少し違ったりすると向きが大きく狂うからです．</p>
+
+<div class="eq">
+θ = ∫ ω<sub>gyro</sub> dt　　　v = ( v<sub>L</sub> + v<sub>R</sub> ) / 2
+</div>
+
+<p>そのうえで，推定の位置には<strong>機体が向いている方向と実際に進む方向の差</strong>を 2 つ入れています．</p>
+
+<h3>3.1 スリップアングル β（曲がると外へ流れる）</h3>
+
+<p>速く曲がるとタイヤは横へ少し滑り，機体は向いている方向より外側へ進みます．その角度 β を 1 次遅れで推定し，<em>進む向き = 機体の向き − β</em> として位置を積みます．</p>
+
+<div class="eq">
+dβ/dt = ( K · v · ω − β ) / C　　<span class="cm">K = 0.0126，C = 0.02 s</span>
+</div>
+
+<p>定常では β ≈ K·v·ω なので，<strong>速さの 2 乗で増える</strong>ずれです（ω = v·κ なら β = K·κ·v²）．吸引ありでは K に <code>SUCTION_SLIP_K_SCALE</code>（0.60）を掛けます — 押しつけているぶん滑りにくい．</p>
+
+<h3>3.2 回る中心のずれ l<sub>x</sub>（速さによらないずれ）</h3>
+
+<p>2026-12-14 に足した項です．機体が回る中心は原点（車軸の中点）ではなく，前後に l<sub>x</sub> ≈ 10 mm ずれた所にありました．すると回っている間，原点は機体の横方向に −ω·l<sub>x</sub> の速さで動きます．</p>
+
+<pre><code>float v_lat = -(s_gyro_z_dps * DEG_TO_RAD) * ROT_CENTER_LX_MM; // [mm/s]
+s_est_x += v_lat * CONTROL_DT_S * (-sinf(th_b));
+s_est_y += v_lat * CONTROL_DT_S * cosf(th_b);</code></pre>
+
+<div class="box note">
+  <span class="label">β と l<sub>x</sub> の見分け方</span>
+  <p>β = K·v·ω は<strong>速さとともに増える</strong>，l<sub>x</sub> は β<sub>相当</sub> = l<sub>x</sub>·κ で<strong>速さによらず曲率だけで決まる</strong>．写真で測ったゴールのずれが 850〜950 mm/s で変わらなかったことが，これを l<sub>x</sub> だと判断した根拠です（開発日記 12-14）．<strong>速さを変えて測る</strong>のが，この 2 つを分ける唯一の手です．</p>
+</div>
+
+<h2 id="err">4. ずれを取る(2 次元 → 前後と横)</h2>
+
+<p>ずれは <strong>2 次元のベクトル</strong>として取り，それを<strong>目標の向き</strong>に投影して前後と横に分けます．</p>
+
+<div class="eq">
+e<sub>x</sub> = x<sub>est</sub> − x<sub>ref</sub>　　e<sub>y</sub> = y<sub>est</sub> − y<sub>ref</sub><br>
+e<sub>lat</sub> = −e<sub>x</sub>·sin θ<sub>ref</sub> + e<sub>y</sub>·cos θ<sub>ref</sub>　<span class="cm">(+ なら機体が左)</span><br>
+e<sub>along</sub> = −( e<sub>x</sub>·cos θ<sub>ref</sub> + e<sub>y</sub>·sin θ<sub>ref</sub> )　<span class="cm">(+ なら目標が前)</span>
+</div>
+
+<figure>
+<svg viewBox="0 0 700 300" role="img" aria-label="2次元のずれを目標の向きに投影する">
+  <defs>
+    <marker id="ar2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="context-stroke"/>
+    </marker>
+  </defs>
+  <path d="M100,250 L580,104" class="ln2 blue" stroke-dasharray="7 5"/>
+  <text x="575" y="92" text-anchor="end" class="small blue">目標の道(θ_ref の向き)</text>
+
+  <circle cx="380" cy="164" r="6" class="fill-blue"/>
+  <text x="392" y="156" class="blue small">目標の姿勢 (x_ref, y_ref, θ_ref)</text>
+  <path d="M380,164 L450,143" class="ln blue" marker-end="url(#ar2)"/>
+
+  <g transform="translate(320.7,131.0) rotate(-12)">
+    <rect x="-22" y="-14" width="44" height="28" rx="4" class="box-r"/>
+  </g>
+  <circle cx="320.7" cy="131" r="5" class="fill-red"/>
+  <text x="312" y="108" text-anchor="middle" class="red small">推定の姿勢 (x_est, y_est, θ)</text>
+  <path d="M320.7,131 L392,116" class="ln red" marker-end="url(#ar2)"/>
+
+  <path d="M320.7,131 L332.3,169.3" class="dash" style="stroke: var(--ok)"/>
+  <path d="M332.3,169.3 L380,164" class="dash" style="stroke: var(--ok)"/>
+  <circle cx="332.3" cy="169.3" r="4" class="fill-green"/>
+  <text x="300" y="162" text-anchor="end" class="green small">e_lat(横)</text>
+  <text x="352" y="192" text-anchor="middle" class="green small">e_along(前後)</text>
+
+  <text x="60" y="288" class="small">※ 向きのずれ θ_ref − θ は別に取る(ジャイロの角との差)</text>
+</svg>
+<figcaption>推定の点から目標の道へ下ろした足までが横のずれ，足から目標の点までが前後のずれ．機体の向き θ は目標の向き θ_ref と同じとは限らない（図では横のずれを戻すため，少し道の側を向いている）．</figcaption>
+</figure>
+
+<div class="box key">
+  <span class="label">なぜ 1 次元ではだめだったか(2026-11-04)</span>
+  <p>以前は前後のずれを「道に沿った距離の差」s<sub>ref</sub> − s で見ていました．これだと<strong>曲がる前の横のずれが，曲がった後に前後のずれに化けても見えません</strong>．小回りのたびに横と前後を行き来して，ずれが消えませんでした（<code>search_0014</code> で 20〜25 mm が約 4 秒残った）．2 次元で持って投影する形にすると，どちらに化けても同じベクトルの別の成分として見えます．</p>
+</div>
+
+<h2 id="angle">5. 向きのループ(ジャイロ)</h2>
+
+<p>向きは左右の電圧差 V<sub>d</sub> = (V<sub>R</sub> − V<sub>L</sub>) / 2 で作ります．FB は PD（積分なし）です．</p>
+
+<div class="eq">
+V<sub>d</sub> = V<sub>d,ff</sub> + K<sub>ω</sub>·(ω<sub>ref</sub> − ω) + K<sub>θ</sub>·(θ<sub>ref</sub> + Δθ<sub>lat</sub> + Δθ<sub>wall</sub> − θ)
+</div>
+
+<ul>
+  <li>第 1 項 … FF（モデルの逆．プロファイルの目標だけから）</li>
+  <li>第 2 項 … D 項（角速度の差．ジャイロの生の値をそのまま使う）</li>
+  <li>第 3 項 … P 項（向きの差．ここに横・壁・スリップのずらしが全部入る）</li>
+</ul>
+
+<pre><code>float angle_err_rad = (s_angle_ref_deg + s_lat_ofs_deg + s_wall_ofs_deg - s_gyro_angle_deg) * DEG_TO_RAD
+                    + s_ff_beta;
+vd_fb = Clamp(DRIVE_VD_K_OMEGA * (omega_ref - omega_meas) + DRIVE_VD_K_THETA * angle_err_rad
+              + vd_settle_i, DRIVE_VD_FB_LIMIT_V);</code></pre>
+
+<p>この 1 行が姿勢追従の<strong>合流点</strong>です．横のずれ（§6）も，壁追従も，スリップの先回り β も，みんな「目標の向きへの足し算」という同じ形で入ってきます．向きのループから見れば，どれも「ちょっと目標が動いた」だけ．</p>
+
+<h3>5.1 ゲインはモデルから出ている</h3>
+
+<p>旋回の運動は，モデルでは V<sub>d</sub> ≈ b<sub>ω</sub>·ω̇（b<sub>ω</sub> = 9.20×10⁻³ V/(rad/s²)）という 2 重積分系です．ここに PD をかけた閉ループの特性方程式は</p>
+
+<div class="eq plain">
+b<sub>ω</sub>·s² + K<sub>ω</sub>·s + K<sub>θ</sub> = 0　⟹　ω<sub>n</sub> = √( K<sub>θ</sub> / b<sub>ω</sub> )，ζ = K<sub>ω</sub> / ( 2·√( b<sub>ω</sub>·K<sub>θ</sub> ) )
+</div>
+
+<p>params.h の値を入れると確かに設計どおりになります．</p>
+
+<div class="table-wrap">
+<table>
+<thead><tr><th>項</th><th>値</th><th>モデルからの逆算</th></tr></thead>
+<tbody>
+<tr><td><code>DRIVE_VD_K_THETA</code></td><td class="num">8.28 V/rad</td><td><code>b_ω·ω_n²</code> = 0.0092 × 30² = 8.28 ✓</td></tr>
+<tr><td><code>DRIVE_VD_K_OMEGA</code></td><td class="num">0.386 V/(rad/s)</td><td><code>b_ω·2ζω_n</code> = 0.0092 × 2×0.7×30 = 0.386 ✓</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>つまりゲインは手で回して決めたのではなく，<strong>ω<sub>n</sub> = 30 rad/s（時定数 33 ms 相当），ζ = 0.7</strong> という仕様と同定した b<sub>ω</sub> から計算で出ています．ゲインを変えたくなったら，この 2 つの数字のどちらを動かしたいのかで考えるのが筋です．</p>
+
+<div class="box warn">
+  <span class="label">符号を間違えると回り出す</span>
+  <p>params.h にも書いてあるとおり，<code>GYRO_Z_SIGN</code> が逆だと K<sub>θ</sub>·(θ<sub>ref</sub> − θ) が<strong>正帰還</strong>になり，機体はその場で加速しながら回ります．ω にフィルタをかけていないのも（位相の遅れを作らないため）意図的です．</p>
+</div>
+
+<h2 id="lat">6. 横のループ(Δθ = −e/L)</h2>
+
+<p>ここが姿勢追従でいちばん面白い所です．<strong>車輪は横に動けません</strong>（非ホロノミック拘束）．横にずれていても，それを直接押し戻す入力はありません．使える手は 1 つだけ — <strong>少し斜めを向いて走り，距離をかけて寄せる</strong>．</p>
+
+<div class="eq">
+Δθ = − e<sub>lat</sub> / L　[rad]　　<span class="cm">L = 100 mm</span>
+</div>
+
+<p>なぜこの形か．機体が目標の道に対して角度 ε だけ傾いていると，距離 s 進むごとに横のずれは de/ds = sin ε ≈ ε で変わります．向きのループが θ<sub>ref</sub> + Δθ をきちんと追ってくれるなら ε = Δθ = −e/L なので，</p>
+
+<div class="eq plain">
+de/ds = − e / L　⟹　e(s) = e₀ · exp( −s / L )
+</div>
+
+<div class="box key">
+  <span class="label">L は「時間」でなく「距離」の定数</span>
+  <p>横のずれは <strong>100 mm 進むごとに 1/e（約 37%）に減る</strong>．式に時間が出てこないので，<strong>原理的には速さによりません</strong>．位置のループ（§7）が時間の定数 [1/s] なのと対照的で，この違いは「横は距離でしか直せない，前後は時間で直せる」という物理の差そのものです（用語でいえば，前後は<strong>軌道追従</strong>，横は<strong>経路追従</strong>の作り — §1.1）．<br>ただしこの性質は Δθ のレート制限（時間の制限）で崩れます — §6.1 を参照．</p>
+</div>
+
+<figure>
+<svg viewBox="0 0 700 300" role="img" aria-label="Δθ = −e/L の幾何と指数の収束">
+  <defs>
+    <marker id="ar3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="context-stroke"/>
+    </marker>
+  </defs>
+  <path d="M60,230 L670,230" class="ln2 blue" stroke-dasharray="7 5"/>
+  <text x="664" y="250" text-anchor="end" class="small blue">目標の道</text>
+
+  <path d="M120,170 L320,230" class="dash" style="stroke: var(--move)"/>
+  <g transform="translate(120,170) rotate(16.7)">
+    <rect x="-20" y="-13" width="40" height="26" rx="4" class="box-r"/>
+  </g>
+  <path d="M120,170 L205,195" class="ln red" marker-end="url(#ar3)"/>
+  <text x="150" y="152" class="small red">機体の向き(Δθ だけ内へ)</text>
+
+  <path d="M120,170 L120,230" class="ln2"/>
+  <text x="112" y="204" text-anchor="end" class="small">e</text>
+  <path d="M120,244 L320,244" class="ln2" marker-end="url(#ar3)" marker-start="url(#ar3)"/>
+  <text x="220" y="262" text-anchor="middle" class="small">L = 100 mm(この先で道に乗る向き)</text>
+
+  <path d="M120,170 C 240,205 400,224 670,229" class="ln green" fill="none" style="stroke-width:2.5"/>
+  <text x="430" y="212" class="small green">実際の道筋 e(s) = e₀·exp(−s/L)</text>
+  <circle cx="120" cy="170" r="4" class="fill-red"/>
+</svg>
+<figcaption>横のずれ e のぶんだけ「L 先で道に合流する向き」を向く，というのが Δθ = −e/L の意味．結果として横のずれは距離に対して指数で減る．</figcaption>
+</figure>
+
+<h3>6.1 上限とレート制限が形を変える</h3>
+
+<p>実際のコードには 2 つの制限があります．</p>
+
+<pre><code>ofs_target = Clamp(-lat_err_mm / LATERAL_L_MM * RAD_TO_DEG, LATERAL_OFS_MAX_DEG); // 上限 3°
+float step = LATERAL_OFS_RATE_DPS * CONTROL_DT_S;                                 // 30 dps
+s_lat_ofs_deg += Clamp(ofs_target - s_lat_ofs_deg, step);</code></pre>
+
+<p>上限 3° = 0.052 rad は，e/L で言えば e = 5.2 mm で頭打ちになるということです．つまり</p>
+
+<ul>
+  <li><strong>5.2 mm より大きいずれ</strong>：Δθ は 3° に張り付き，100 mm 進むごとに <strong>5.2 mm ずつ直線的に</strong>減る</li>
+  <li><strong>5.2 mm より小さいずれ</strong>：ここから指数（100 mm で 37%）</li>
+</ul>
+
+<p>§8 のシミュで 20 mm のずれを与えると（L = 100，上限 3°，レート 30 dps，500 mm/s），<strong>上限に張り付いたまま約 320 mm 走り，1 mm まで詰めるのに約 460 mm（2 区画半）</strong>かかります．1 区画（180 mm）走った時点ではまだ 12.8 mm 残っている計算です．</p>
+
+<p>レート制限 30 dps は，3° に達するまで 0.1 秒かかるという意味です．3000 mm/s では<strong>その 0.1 秒で 300 mm も進んでしまう</strong>ので，同じ 20 mm のずれが 1 区画後でも 18.8 mm しか減りません（シミュの値）．最短走行で横の効きが鈍く見えるのは，ゲインが弱いからではなく<strong>レート制限が距離に化けている</strong>からです．</p>
+
+<h3>6.2 効かせる場面を選ぶ理由</h3>
+
+<p>横のずれの FB は「進んでいる間」だけ効かせ，それ以外は Δθ を 0 へ戻します．超信地旋回（目標の速さ 0）では，どんなに斜めを向いても横には動けないので入れても無駄 — むしろ向きだけ狂います．曲線（スラローム）の最中に効かせるかは走りごとに選べるようになっています（<code>App_SetLateralInTurn</code>，最短走行の LAT IN TURN）．</p>
+
+<h2 id="along">7. 前後のループ(位置のループ)</h2>
+
+<p>前後は横と違って直接直せます．速く／遅く走ればよいだけです．並進の FB（PI）の<strong>外側</strong>に，前後のずれから目標速度を作る P 制御を置いています．</p>
+
+<div class="eq">
+v<sub>cmd</sub> = v<sub>ref</sub> + K<sub>p</sub> · e<sub>along</sub>　　<span class="cm">K<sub>p</sub> = 10 [1/s]</span>
+</div>
+
+<p>K<sub>p</sub> = 10 1/s は「ずれが時定数 1/K<sub>p</sub> = 0.1 秒で縮む」という意味です．補正は ±200 mm/s で頭打ち（20 mm のずれで上限に当たる）．</p>
+
+<div class="box note">
+  <span class="label">なぜ並進の I 項だけでは足りないのか</span>
+  <p>速度の PI には積分があるので，理屈のうえでは位置のずれもゆっくり縮みます．しかし<strong>止まる直前</strong>は静止摩擦に負けてずれが残りました（2026-10-07 のログで −4.5 mm）．位置のループは止まっていても効き続けるので，止まった所での詰めができます．止まっているのに車輪が小さくうなるのはこれです．</p>
+</div>
+
+<p>補正は <code>v_cmd</code>（FB の目標）にだけ足し，FF には入れません．§1 の 2 自由度の原則どおりです．</p>
+
+<h2 id="sim">8. さわって確かめる(横のずれの収束)</h2>
+
+<p>横のループを，向きのループを 1 次遅れで近似して回したものです．スライダーを動かして，上限・レート制限・速さが収束の形をどう変えるかを見てください．</p>
+
+<div class="sim">
+  <div class="controls">
+    <label for="L"><span class="name">L(縮む距離)</span><input type="range" id="L" min="40" max="300" step="10" value="100"><output id="oL"></output></label>
+    <label for="cl"><span class="name">Δθ の上限</span><input type="range" id="cl" min="0.5" max="8" step="0.5" value="3"><output id="ocl"></output></label>
+    <label for="rt"><span class="name">Δθ のレート上限</span><input type="range" id="rt" min="10" max="200" step="10" value="30"><output id="ort"></output></label>
+    <label for="v"><span class="name">走る速さ</span><input type="range" id="v" min="200" max="3000" step="100" value="500"><output id="ov"></output></label>
+    <label for="e0"><span class="name">初めの横のずれ e₀</span><input type="range" id="e0" min="2" max="40" step="1" value="20"><output id="oe0"></output></label>
+    <label for="tau"><span class="name">向きのループの遅れ τ</span><input type="range" id="tau" min="0" max="120" step="5" value="35"><output id="otau"></output></label>
+  </div>
+  <div class="table-wrap">
+    <svg id="plot" viewBox="0 0 700 320" role="img" aria-label="横のずれの収束のシミュレーション"></svg>
+  </div>
+  <div class="readout">
+    <div>1 区画(180mm)後<b id="r180">–</b></div>
+    <div>1mm になるまで<b id="r1mm">–</b></div>
+    <div>上限に張り付いた距離<b id="rsat">–</b></div>
+    <div>行き過ぎ(逆振れ)<b id="rover">–</b></div>
+  </div>
+</div>
+
+<div class="box note">
+  <span class="label">見どころ</span>
+  <p>① <strong>探索の速さの範囲（300〜500 mm/s）なら，速さを変えても青い線の形はほとんど変わりません</strong>（1 区画後に 11.9 mm と 12.8 mm）— 横の制御が距離の定数で書かれているから．ところが <strong>3000 mm/s にすると 18.8 mm までしか減りません</strong>．レート制限が「時間」の制限なので，速いほど距離に化けるためです．② 上限を 0.5° にすると，700 mm 走っても 1 mm に届きません（ずっと直線的にしか減らない）．③ 3000 mm/s や τ = 120 ms では行き過ぎ（逆振れ）が 0.6〜2.6 mm 出ます — 実機の ω<sub>n</sub> = 30 rad/s は 33 ms 相当なので，今の設計はその手前にいます．</p>
+</div>
+
+<h2 id="when">9. どの場面でどれが効くか</h2>
+
+<div class="table-wrap">
+<table>
+<thead><tr><th>場面</th><th>目標 v</th><th>目標 ω</th><th>向きのループ</th><th>横のずれ</th><th>位置のループ</th></tr></thead>
+<tbody>
+<tr><td>直進</td><td class="c">&gt;0</td><td class="c">0</td><td class="c">○</td><td class="c">○</td><td class="c">○</td></tr>
+<tr><td>スラローム(曲線)</td><td class="c">&gt;0</td><td class="c">≠0</td><td class="c">○</td><td class="c">LAT IN TURN を選んだときだけ</td><td class="c">○</td></tr>
+<tr><td>超信地旋回</td><td class="c">0</td><td class="c">≠0</td><td class="c">○ ＋ 合わせ込みの積分</td><td class="c">×(横に動けない)</td><td class="c">○(目標の距離は動かない)</td></tr>
+<tr><td>前壁合わせ</td><td class="c">センサーが決める</td><td class="c">センサーが決める</td><td class="c">○</td><td class="c">×</td><td class="c">×</td></tr>
+<tr><td>止まっている間</td><td class="c">0</td><td class="c">0</td><td class="c">○</td><td class="c">×</td><td class="c">○</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>「止まっていても向きと位置のループは効き続ける」のが yuho の方針です（params.h: <em>向きと同じく，止まってもリセットせず，止まっている間も効かせる</em>）．手で機体をつまんで向きを変えると，戻そうとして車輪が回ります．</p>
+
+<div class="box note">
+  <span class="label">超信地旋回で「ずれが生まれる」ようになった(12-14)</span>
+  <p>回る中心のずれ l<sub>x</sub> を推定に入れたので，その場で回っている間も推定の位置は横へ −ω·l<sub>x</sub> で動きます．つまり<strong>超信地旋回そのものが横のずれを作り，それは次の直進で初めて直る</strong>という筋になりました．これは「見えないずれを見えるようにした」のであって，制御が悪くなったわけではありません．</p>
+</div>
+
+<h2 id="pivot">10. 超信地旋回の合わせ込み</h2>
+
+<p>超信地旋回だけは，台形プロファイルが終わっても<strong>完了にしません</strong>．ジャイロの角度が目標に合うまで待ち，その間だけ旋回の FB に積分を足します．</p>
+
+<pre><code>// UpdatePivotSettle()
+s_settle_integral += angle_err_rad * CONTROL_DT_S;
+float i_term = Clamp(PIVOT_SETTLE_KI * s_settle_integral, PIVOT_SETTLE_I_LIMIT_V); // K_I = 400</code></pre>
+
+<p>積分が要る理由は摩擦です．その場で回るとタイヤが横にこすれ，約 0.9 V ぶんの摩擦が立ちはだかります．P 項だけだと K<sub>θ</sub>·e &gt; 0.9 V になる e ≈ 6° より内側で動けなくなってしまう．積分だけが「時間をかけて電圧を積み上げる」ことができます．</p>
+
+<ul>
+  <li>合ったと見なす条件：角度の差 ≤ 0.5° かつ 角速度 ≤ 5 dps</li>
+  <li>打ち切り：300 ms（<code>LOG_EV_PIVOT_SETTLE</code> に ok・残った角度・かかった時間が残る）</li>
+  <li>0 を越えたら積分を捨てる — 残ったままだと反対側へ押し続け，摩擦で止まった所から戻れず打ち切りになった（<code>search_0014</code> で +1.4° → −1.2°）</li>
+</ul>
+
+<p>なお，この積分を<strong>旋回の FB に常時</strong>入れていないのは，走っている間は摩擦が小さく（タイヤが転がっている），積分があると曲がるたびに位相が遅れて振れやすくなるからです．「要る場面でだけ積分を足し，終わったら捨てる」という使い分けになっています．</p>
+
+<h2 id="limit">11. 追従のずれが 0 でも，本当の位置はずれる</h2>
+
+<p>ここが一番大事な但し書きです．姿勢追従が消しているのは <strong>「目標の姿勢」と「推定の姿勢」の差</strong> であって，本当の位置との差ではありません．推定に入らないずれは，追従のずれ 0 のまま積もります．</p>
+
+<div class="table-wrap">
+<table>
+<thead><tr><th>見えないずれ</th><th>今の対処</th></tr></thead>
+<tbody>
+<tr><td>曲がるときの横滑り</td><td>β のモデルで推定に入れた（K·v·ω）</td></tr>
+<tr><td>回る中心のずれ</td><td><code>ROT_CENTER_LX_MM</code> = 10 mm で推定に入れた（12-14）</td></tr>
+<tr><td>車輪の直径・トレッドの誤差</td><td>未対処（距離・向きに比例して積もる）</td></tr>
+<tr><td>超信地旋回でこすれて動いた分</td><td>未対処</td></tr>
+<tr><td>走り出しの置き方</td><td>未対処（手で置くので毎回違う）</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="box warn">
+  <span class="label">本当の位置は写真で測る</span>
+  <p>壁センサーの値や <code>lat_err</code> を「本当の位置」の物差しに使ってはいけません（壁センサーはマウント・床・迷路で変わり，<code>lat_err</code> は推定と目標の差でしかない）．確かめには真上からの写真（camera-pose）を使います．12-14 の階段の試験では，<strong>機体が「ゴールの真ん中にいる」と思っているとき，実際は 20〜30 mm ずれていました</strong>．これは追従の失敗ではなく，推定の偏りです．</p>
+</div>
+
+<h2 id="log">12. ログでの見方・パラメータ一覧</h2>
+
+<h3>12.1 どの列を見るか</h3>
+
+<div class="table-wrap">
+<table>
+<thead><tr><th>列</th><th>意味</th><th>見るとき</th></tr></thead>
+<tbody>
+<tr><td><code>angle_ref_deg</code> / <code>angle_deg</code></td><td>目標の向き／ジャイロの積分角</td><td>差が向きのずれ．旋回のたびに残るなら FF か摩擦</td></tr>
+<tr><td><code>lat_err_mm</code></td><td>横のずれ</td><td>直進で減っていくか．減らないなら L・上限・場面の選び</td></tr>
+<tr><td><code>lat_ofs_deg</code></td><td>横のずれが足した Δθ</td><td>±3° に張り付いていないか（張り付き＝まだ 5 mm 以上ずれている）</td></tr>
+<tr><td><code>along_err_mm</code> / <code>pos_corr</code></td><td>前後のずれ／位置の補正</td><td>補正が ±200 mm/s に当たっていないか</td></tr>
+<tr><td><code>fb_d</code></td><td>旋回の FB 全体[V]</td><td>1.5 V に当たっていたら FF が足りない</td></tr>
+<tr><td><code>fb_s</code> / <code>i_s</code></td><td>並進の FB／その I 項[V]</td><td>大きい＝モデルの不足分．吸引ありで増える</td></tr>
+<tr><td><code>wall_ofs_deg</code></td><td>壁追従のずらし</td><td>横のずれの FB と喧嘩していないか（足し算で入る）</td></tr>
+<tr><td><code>est_x_mm</code> / <code>est_y_mm</code></td><td>推定の位置</td><td>写真と比べる（本当のずれはここでしか分からない）</td></tr>
+</tbody>
+</table>
+</div>
+
+<h3>12.2 パラメータ</h3>
+
+<div class="table-wrap">
+<table>
+<thead><tr><th>名前</th><th>値</th><th>単位・意味</th></tr></thead>
+<tbody>
+<tr><td><code>CONTROL_DT_S</code></td><td class="num">0.001</td><td>制御 tick（TIM6，1 kHz）</td></tr>
+<tr><td><code>DRIVE_VD_K_THETA</code></td><td class="num">8.28</td><td>V/rad（= b_ω·ω_n²，ω_n = 30 rad/s）</td></tr>
+<tr><td><code>DRIVE_VD_K_OMEGA</code></td><td class="num">0.386</td><td>V/(rad/s)（= b_ω·2ζω_n，ζ = 0.7）</td></tr>
+<tr><td><code>DRIVE_VD_FB_LIMIT_V</code></td><td class="num">1.5</td><td>旋回の FB の上限[V]</td></tr>
+<tr><td><code>LATERAL_L_MM</code></td><td class="num">100</td><td>横のずれが 1/e に縮む距離[mm]</td></tr>
+<tr><td><code>LATERAL_OFS_MAX_DEG</code></td><td class="num">3.0</td><td>Δθ の上限[deg]（e = 5.2 mm で頭打ち）</td></tr>
+<tr><td><code>LATERAL_OFS_RATE_DPS</code></td><td class="num">30</td><td>Δθ を変える速さの上限[dps]</td></tr>
+<tr><td><code>POSITION_KP</code></td><td class="num">10</td><td>1/s（前後のずれの時定数 0.1 s）</td></tr>
+<tr><td><code>POSITION_CORR_LIMIT_MM_S</code></td><td class="num">200</td><td>位置の補正の上限[mm/s]</td></tr>
+<tr><td><code>PIVOT_SETTLE_KI</code></td><td class="num">400</td><td>V/(rad·s)（超信地旋回の合わせ込みだけ）</td></tr>
+<tr><td><code>SLALOM_SLIP_K</code> / <code>_C_S</code></td><td class="num">0.0126 / 0.02</td><td>スリップアングルの大きさ／時定数[s]</td></tr>
+<tr><td><code>ROT_CENTER_LX_MM</code></td><td class="num">10.0</td><td>回る中心の前後のずれ[mm]</td></tr>
+</tbody>
+</table>
+</div>
+
+<h3>12.3 比較試験のためのスイッチ</h3>
+
+<p>どのループも「切って走って比べる」ができるようになっています．原因の切り分けはこれが一番早い．</p>
+
+<ul>
+  <li><code>ANGULAR_CONTROL_ENABLE</code> / <code>LATERAL_CONTROL_ENABLE</code> / <code>POSITION_CONTROL_ENABLE</code> — params.h でまるごと無効（比較試験用）</li>
+  <li><code>App_SetPositionHold(false)</code> — 向きだけ保ち，位置は今の所に合わせ続ける</li>
+  <li><code>App_SetLateralControl(false)</code> — 横のずれを返さず，目標の位置を推定に合わせ続ける（壁追従だけで走る形）</li>
+  <li><code>App_SetLateralInTurn(true)</code> — 曲線の最中も横のずれを効かせる（最短走行の LAT IN TURN）</li>
+  <li><code>App_SetSlipModel(false)</code> — β を 0 として扱う（写真で K を測るとき）</li>
+</ul>
+
+<div class="box key">
+  <span class="label">この章のまとめ</span>
+  <p>姿勢追従は「3 つの独立なループ」ではなく，<strong>1 つの向きのループに，横のずれと壁とスリップが合流している</strong>構造です．位置のループだけが別系統（並進側）．だから不調のときは，まず <code>angle_ref − angle</code> が追えているかを見て，それが追えているのに位置が合わないなら推定（§3・§11）を疑う，という順になります．</p>
+</div>
+
+</main>
+
+<footer>
+  <p>マイクロマウス yuho のファームウェア（<code>Core/Src/app/control_loop.c</code>・<code>Core/Inc/params.h</code>・<code>lib/mouse_core/Src/logic/control/</code>）を読んで書いたページです（2026-12-15）．§8 のシミュと，コード・params.h の値の確認までで，実機では確かめていません．モータモデルそのものは <code>docs/yuho_model.html</code> を参照．</p>
+</footer>
+
+<script>
+(function () {
+  var NS = 'http://www.w3.org/2000/svg';
+  function el(id) { return document.getElementById(id); }
+  var svg = el('plot');
+  var X0 = 62, X1 = 672, Y0 = 250, Y1 = 24;
+  var SMAX = 700; // 表示する距離[mm]
+
+  function mk(tag, attrs, text) {
+    var n = document.createElementNS(NS, tag);
+    for (var k in attrs) n.setAttribute(k, attrs[k]);
+    if (text !== undefined) n.appendChild(document.createTextNode(text));
+    svg.appendChild(n);
+    return n;
+  }
+
+  function sim(p) {
+    var dt = 0.001, DEG = Math.PI / 180;
+    var e = p.e0, dth = 0, th = 0, s = 0, t = 0;
+    var pts = [], dths = [];
+    var satS = -1, satEnd = 0, over = 0, d180 = null, d1 = null;
+    var lag = p.tau > 0 ? (1 - Math.exp(-dt / p.tau)) : 1;
+    while (s <= SMAX && t < 20) {
+      pts.push([s, e]);
+      dths.push([s, dth]);
+      var target = -e / p.L / DEG;                       // [deg]
+      if (target > p.clamp) target = p.clamp;
+      if (target < -p.clamp) target = -p.clamp;
+      var lim = Math.abs(Math.abs(target) - p.clamp) < 1e-9;
+      if (lim) { if (satS < 0) satS = s; satEnd = s; }
+      var d = target - dth, step = p.rate * dt;
+      dth += (d > step) ? step : (d < -step ? -step : d);
+      th += (dth - th) * lag;
+      e += p.v * dt * Math.sin(th * DEG);
+      s += p.v * dt;
+      t += dt;
+      if (d180 === null && s >= 180) d180 = e;
+      if (d1 === null && Math.abs(e) <= 1) d1 = s;
+      if (e * p.e0 < 0 && Math.abs(e) > over) over = Math.abs(e); // 行き過ぎ(反対側へ出た量)
+    }
+    return { pts: pts, dths: dths, d180: d180, d1: d1, sat: satS < 0 ? 0 : (satEnd - satS), over: over };
+  }
+
+  function draw() {
+    var p = {
+      L: +el('L').value, clamp: +el('cl').value, rate: +el('rt').value,
+      v: +el('v').value, e0: +el('e0').value, tau: +el('tau').value / 1000
+    };
+    el('oL').textContent = p.L + ' mm';
+    el('ocl').textContent = p.clamp.toFixed(1) + ' °';
+    el('ort').textContent = p.rate + ' dps';
+    el('ov').textContent = p.v + ' mm/s';
+    el('oe0').textContent = p.e0 + ' mm';
+    el('otau').textContent = (p.tau * 1000).toFixed(0) + ' ms';
+
+    var r = sim(p);
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+
+    var EMAX = Math.max(p.e0, 5) * 1.15;
+    var px = function (s) { return X0 + (s / SMAX) * (X1 - X0); };
+    var py = function (v) { return Y0 - (v / EMAX) * (Y0 - Y1); };
+    var pd = function (v) { return Y0 - (v / (p.clamp * 1.3)) * (Y0 - Y1); };
+
+    // 軸
+    mk('line', { x1: X0, y1: Y0, x2: X1, y2: Y0, 'class': 'ln2' });
+    mk('line', { x1: X0, y1: Y0, x2: X0, y2: Y1, 'class': 'ln2' });
+    for (var s = 0; s <= SMAX; s += 100) {
+      mk('line', { x1: px(s), y1: Y0, x2: px(s), y2: Y0 + 5, 'class': 'ln2' });
+      mk('text', { x: px(s), y: Y0 + 20, 'text-anchor': 'middle', 'class': 'small' }, String(s));
+    }
+    mk('text', { x: (X0 + X1) / 2, y: Y0 + 40, 'text-anchor': 'middle', 'class': 'small' }, '進んだ距離 [mm]');
+    mk('text', { x: X0 - 8, y: Y1 + 4, 'text-anchor': 'end', 'class': 'small blue' }, EMAX.toFixed(0));
+    mk('text', { x: X0 - 8, y: Y0 + 4, 'text-anchor': 'end', 'class': 'small' }, '0');
+    mk('text', { x: X0 + 6, y: Y1 + 2, 'class': 'small blue' }, '横のずれ e [mm]');
+    mk('text', { x: X1 - 4, y: Y1 + 2, 'text-anchor': 'end', 'class': 'small green' }, '|Δθ| [deg](上限 ' + p.clamp.toFixed(1) + '° が天井)');
+
+    // 1 区画(180mm)の線
+    mk('line', { x1: px(180), y1: Y0, x2: px(180), y2: Y1, 'class': 'dash' });
+    mk('text', { x: px(180) + 6, y: Y1 + 16, 'class': 'small' }, '1 区画');
+
+    // Δθ(緑)
+    var d = '';
+    r.dths.forEach(function (q, i) { d += (i ? ' L' : 'M') + px(q[0]).toFixed(1) + ',' + pd(Math.abs(q[1])).toFixed(1); });
+    mk('path', { d: d, 'class': 'ln green', 'stroke-width': '1.6', 'stroke-dasharray': '4 3' });
+
+    // e(青)
+    d = '';
+    r.pts.forEach(function (q, i) { d += (i ? ' L' : 'M') + px(q[0]).toFixed(1) + ',' + py(q[1]).toFixed(1); });
+    mk('path', { d: d, 'class': 'ln blue', 'stroke-width': '2.5' });
+
+    // 参考: 制限がないときの指数
+    d = '';
+    for (var k = 0; k <= 120; k++) {
+      var ss = SMAX * k / 120;
+      d += (k ? ' L' : 'M') + px(ss).toFixed(1) + ',' + py(p.e0 * Math.exp(-ss / p.L)).toFixed(1);
+    }
+    mk('path', { d: d, 'class': 'dash', style: 'stroke: var(--move)' });
+    mk('text', { x: px(SMAX * 0.62), y: py(p.e0 * Math.exp(-SMAX * 0.62 / p.L)) - 8, 'class': 'small red' }, '制限なしの exp(−s/L)');
+
+    el('r180').textContent = (r.d180 === null ? '–' : r.d180.toFixed(1) + ' mm');
+    el('r1mm').textContent = (r.d1 === null ? '> 700 mm' : r.d1.toFixed(0) + ' mm');
+    el('rsat').textContent = r.sat.toFixed(0) + ' mm';
+    el('rover').textContent = r.over.toFixed(2) + ' mm';
+  }
+
+  ['L', 'cl', 'rt', 'v', 'e0', 'tau'].forEach(function (id) {
+    el(id).addEventListener('input', draw);
+    el(id).addEventListener('change', draw);
+  });
+  draw();
+})();
+</script>

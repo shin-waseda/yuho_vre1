@@ -1,0 +1,2926 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>yuho のソフトウェア紹介</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=BIZ+UDGothic&amp;family=Dela+Gothic+One&amp;family=JetBrains+Mono:wght@400;600&amp;family=Zen+Kaku+Gothic+New:wght@400;500;700&amp;display=swap">
+<style>
+/* Layout: 1本の読む列(約 46rem)．広い画面では右に目次の列．図・表・コードは列の中で横に流す．
+   色: 「考える」側の青と，迷路の壁の側面の赤(「動かす」側)．層の色も同じ軸に置く(logic 青，app 紫，interface 赤) */
+:root {
+  --bg: #f3f5f8;
+  --surface: #ffffff;
+  --ink: #181c24;
+  --ink-2: #4b5363;
+  --line: #d5dae3;
+  --think: #2a57b0;
+  --app: #6a47a6;
+  --move: #c0392b;
+  --think-tint: #e7eefb;
+  --app-tint: #efe9f8;
+  --move-tint: #fbe9e6;
+  --code-bg: #eceff4;
+  --code-ink: #1c2230;
+  --hl-kw: #2a57b0;
+  --hl-type: #6a47a6;
+  --hl-str: #2e7d4f;
+  --hl-num: #b23a1f;
+  --hl-com: #6b7385;
+  --hl-fn: #7a5200;
+  --f-display: "Dela Gothic One", "Zen Kaku Gothic New", "Hiragino Sans", "Yu Gothic", sans-serif;
+  --f-body: "Zen Kaku Gothic New", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", "Meiryo", sans-serif;
+  --f-mono: "JetBrains Mono", "BIZ UDGothic", ui-monospace, "Consolas", monospace;
+  --step--1: 0.84rem;
+  --step-0: 1rem;
+  --step-1: 1.2rem;
+  --step-2: 1.5rem;
+  --step-3: 2.1rem;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #101319;
+    --surface: #171b23;
+    --ink: #e4e7ed;
+    --ink-2: #a2aab9;
+    --line: #2a303b;
+    --think: #86a8ff;
+    --app: #b9a0ff;
+    --move: #ff8b7b;
+    --think-tint: #1a2540;
+    --app-tint: #241d38;
+    --move-tint: #3a1d1a;
+    --code-bg: #141821;
+    --code-ink: #dde2ea;
+    --hl-kw: #86a8ff;
+    --hl-type: #c3aeff;
+    --hl-str: #8fd6a6;
+    --hl-num: #ff9e8c;
+    --hl-com: #8a93a5;
+    --hl-fn: #e6bf72;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #101319;
+  --surface: #171b23;
+  --ink: #e4e7ed;
+  --ink-2: #a2aab9;
+  --line: #2a303b;
+  --think: #86a8ff;
+  --app: #b9a0ff;
+  --move: #ff8b7b;
+  --think-tint: #1a2540;
+  --app-tint: #241d38;
+  --move-tint: #3a1d1a;
+  --code-bg: #141821;
+  --code-ink: #dde2ea;
+  --hl-kw: #86a8ff;
+  --hl-type: #c3aeff;
+  --hl-str: #8fd6a6;
+  --hl-num: #ff9e8c;
+  --hl-com: #8a93a5;
+  --hl-fn: #e6bf72;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--f-body);
+  font-size: var(--step-0);
+  line-height: 1.85;
+  padding-inline: 16px;
+  padding-block: 0 4rem;
+}
+a { color: var(--think); text-underline-offset: 0.18em; }
+a:focus-visible, summary:focus-visible, button:focus-visible { outline: 2px solid var(--think); outline-offset: 2px; border-radius: 3px; }
+code, kbd { font-family: var(--f-mono); font-size: 0.88em; }
+:not(pre) > code {
+  background: var(--code-bg);
+  color: var(--code-ink);
+  padding: 0.08em 0.36em;
+  border-radius: 4px;
+  overflow-wrap: anywhere;
+}
+strong { font-weight: 700; }
+.num-tab { font-variant-numeric: tabular-nums; }
+
+/* ---- ページの骨組み ---- */
+.page {
+  display: grid;
+  grid-template-columns: minmax(0, 46rem);
+  justify-content: center;
+  gap: 3rem;
+}
+@media (min-width: 1240px) {
+  .page { grid-template-columns: minmax(0, 46rem) 15.5rem; }
+  .toc-rail { display: block; }
+  .toc-inline { display: none; }
+}
+.toc-rail { display: none; }
+.toc-rail nav {
+  position: sticky;
+  top: calc(env(safe-area-inset-top, 0px) + 1.5rem);
+  max-height: calc(100vh - 3rem);
+  overflow-y: auto;
+  padding-block: 2.2rem 1rem;
+  font-size: var(--step--1);
+  line-height: 1.55;
+}
+.toc-title {
+  font-size: 0.72rem;
+  letter-spacing: 0.14em;
+  color: var(--ink-2);
+  margin: 0 0 0.6rem;
+}
+.toc ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.15rem; }
+.toc ol ol { padding-left: 1.1rem; margin-block: 0.15rem 0.35rem; }
+.toc a { color: var(--ink-2); text-decoration: none; display: grid; grid-template-columns: 2.4em 1fr; }
+.toc a:hover { color: var(--ink); }
+.toc ol ol a { grid-template-columns: 2.6em 1fr; }
+.toc .tn { font-family: var(--f-mono); font-size: 0.86em; color: var(--ink-2); }
+.toc-inline {
+  margin-block: 1.5rem 0;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: 8px;
+  padding: 0.7rem 1rem;
+  font-size: var(--step--1);
+}
+.toc-inline summary { cursor: pointer; font-weight: 700; }
+.toc-inline nav { padding-block: 0.6rem 0.2rem; }
+
+/* ---- 見出しの帯 ---- */
+.masthead {
+  padding-block: 2.6rem 1.2rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 1.5rem 2rem;
+  align-items: end;
+}
+@media (max-width: 700px) { .masthead { grid-template-columns: minmax(0, 1fr); } }
+.eyebrow {
+  font-size: 0.74rem;
+  letter-spacing: 0.16em;
+  color: var(--move);
+  margin: 0 0 0.5rem;
+  font-weight: 700;
+}
+h1 {
+  font-family: var(--f-display);
+  font-weight: 400;
+  font-size: clamp(1.75rem, 1.2rem + 2.4vw, var(--step-3));
+  line-height: 1.3;
+  margin: 0;
+  text-wrap: balance;
+}
+.lead { font-size: var(--step-1); line-height: 1.75; margin: 1rem 0 0; color: var(--ink); }
+.byline { color: var(--ink-2); font-size: var(--step--1); margin: 0.8rem 0 0; }
+.cell-mark { width: 200px; max-width: 100%; }
+.cell-mark text { font-family: var(--f-mono); font-size: 11px; fill: var(--ink-2); }
+.specs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(13.5rem, 1fr));
+  gap: 0.6rem 1.2rem;
+  margin: 1.2rem 0 0;
+  padding: 1rem 1.1rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.specs div { min-width: 0; }
+.specs dt { font-size: 0.72rem; letter-spacing: 0.12em; color: var(--ink-2); }
+.specs dd { margin: 0; font-size: var(--step--1); line-height: 1.6; }
+
+/* ---- 本文 ---- */
+article { min-width: 0; }
+section.chapter { padding-block: 2.4rem 0.5rem; }
+h2 {
+  font-family: var(--f-body);
+  font-weight: 700;
+  font-size: var(--step-2);
+  line-height: 1.4;
+  margin: 0 0 0.4rem;
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  text-wrap: balance;
+  scroll-margin-top: 1rem;
+}
+h2 .num {
+  font-family: var(--f-display);
+  font-weight: 400;
+  color: var(--move);
+  font-size: 1.15em;
+  min-width: 1.4em;
+}
+h3 {
+  font-size: var(--step-1);
+  font-weight: 700;
+  line-height: 1.5;
+  margin: 2.2rem 0 0.4rem;
+  text-wrap: balance;
+  scroll-margin-top: 1rem;
+}
+h3 .num { font-family: var(--f-mono); color: var(--ink-2); font-weight: 600; margin-right: 0.5em; font-size: 0.9em; }
+h4 { font-size: var(--step-0); margin: 1.6rem 0 0.3rem; }
+p { margin: 0.75rem 0; }
+ul, ol { margin: 0.6rem 0; padding-left: 1.4rem; }
+li { margin: 0.25rem 0; }
+li > ul, li > ol { margin: 0.2rem 0; }
+.chapter-lead { color: var(--ink-2); margin-top: 0.2rem; }
+
+/* 章が「考える ↔ 動かす」のどこにあるか */
+.axis {
+  display: grid;
+  grid-template-columns: auto minmax(6rem, 14rem) auto;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.72rem;
+  color: var(--ink-2);
+  margin: 0 0 0.6rem;
+}
+.axis .bar {
+  position: relative;
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, var(--think), var(--app), var(--move));
+  opacity: 0.85;
+}
+.axis .dot {
+  position: absolute;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  border-radius: 50%;
+  background: var(--surface);
+  border: 2px solid var(--ink);
+}
+.axis .span {
+  position: absolute;
+  top: -3px;
+  height: 12px;
+  border: 2px solid var(--ink);
+  border-radius: 6px;
+}
+
+/* 図 */
+figure.fig { margin: 1.4rem 0 1.6rem; }
+.fig-box {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.8rem;
+  overflow-x: auto;
+}
+.fig-box svg { display: block; width: 100%; height: auto; }
+.fig-box.wide svg { min-width: 640px; }
+figcaption { font-size: var(--step--1); color: var(--ink-2); margin-top: 0.5rem; line-height: 1.6; }
+figcaption b { color: var(--ink); margin-right: 0.5em; font-family: var(--f-mono); }
+
+svg text { font-family: var(--f-body); fill: var(--ink); }
+svg .t-s { font-size: 12px; }
+svg .t-m { font-size: 14px; }
+svg .t-l { font-size: 16px; font-weight: 700; }
+svg .t-mono { font-family: var(--f-mono); }
+svg .t-dim { fill: var(--ink-2); }
+svg .t-think { fill: var(--think); }
+svg .t-app { fill: var(--app); }
+svg .t-move { fill: var(--move); }
+svg .box { fill: var(--surface); stroke: var(--line); stroke-width: 1.2; }
+svg .box-think { fill: var(--think-tint); stroke: var(--think); stroke-width: 1.4; }
+svg .box-app { fill: var(--app-tint); stroke: var(--app); stroke-width: 1.4; }
+svg .box-move { fill: var(--move-tint); stroke: var(--move); stroke-width: 1.4; }
+svg .box-plain { fill: var(--bg); stroke: var(--line); stroke-width: 1.2; }
+svg .ln { stroke: var(--ink-2); stroke-width: 1.4; fill: none; }
+svg .ln-think { stroke: var(--think); stroke-width: 1.8; fill: none; }
+svg .ln-move { stroke: var(--move); stroke-width: 1.8; fill: none; }
+svg .ln-app { stroke: var(--app); stroke-width: 1.8; fill: none; }
+svg .ln-faint { stroke: var(--line); stroke-width: 1.2; fill: none; }
+svg .ln-dash { stroke: var(--ink-2); stroke-width: 1.2; stroke-dasharray: 4 4; fill: none; }
+svg .gap { stroke: var(--surface); stroke-width: 7; fill: none; }
+svg .fill-ink { fill: var(--ink); }
+svg .fill-dim { fill: var(--ink-2); }
+svg .fill-think { fill: var(--think); }
+svg .fill-move { fill: var(--move); }
+svg .fill-app { fill: var(--app); }
+svg .fill-bg { fill: var(--bg); }
+svg .fill-surface { fill: var(--surface); }
+svg .post { fill: var(--ink); }
+svg .wall { fill: var(--move); }
+svg .grad-think { stop-color: var(--think); }
+svg .grad-app { stop-color: var(--app); }
+svg .grad-move { stop-color: var(--move); }
+
+/* 表 */
+.tbl { overflow-x: auto; margin: 1rem 0 1.2rem; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: var(--step--1); line-height: 1.6; }
+th, td { text-align: left; vertical-align: top; padding: 0.5rem 0.7rem; border-bottom: 1px solid var(--line); }
+thead th { font-weight: 700; background: var(--bg); white-space: nowrap; }
+tbody tr:last-child td { border-bottom: 0; }
+td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+td code { white-space: nowrap; }
+.layer { display: inline-block; font-size: 0.72rem; padding: 0 0.45em; border-radius: 4px; border: 1px solid; line-height: 1.6; white-space: nowrap; }
+.layer.logic { color: var(--think); border-color: var(--think); background: var(--think-tint); }
+.layer.app { color: var(--app); border-color: var(--app); background: var(--app-tint); }
+.layer.iface { color: var(--move); border-color: var(--move); background: var(--move-tint); }
+
+/* 式 */
+.eq {
+  font-family: var(--f-mono);
+  font-size: 0.9rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.8rem 1rem;
+  overflow-x: auto;
+  white-space: pre;
+  line-height: 1.7;
+  margin: 0.9rem 0;
+}
+
+/* メモ */
+.note {
+  background: var(--think-tint);
+  border-radius: 8px;
+  padding: 0.75rem 1rem;
+  margin: 1rem 0;
+  font-size: var(--step--1);
+  line-height: 1.75;
+}
+.note > b:first-child { display: block; font-size: 0.74rem; letter-spacing: 0.12em; color: var(--think); margin-bottom: 0.15rem; }
+.note.caution { background: var(--move-tint); }
+.note.caution > b:first-child { color: var(--move); }
+.note p { margin: 0.3rem 0; }
+
+/* コード */
+details.code {
+  margin: 1rem 0 1.2rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+details.code > summary {
+  cursor: pointer;
+  list-style: none;
+  padding: 0.55rem 0.9rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.8rem;
+  font-size: var(--step--1);
+}
+details.code > summary::-webkit-details-marker { display: none; }
+details.code > summary::before {
+  content: "";
+  width: 0.5em;
+  height: 0.5em;
+  border-right: 2px solid var(--ink-2);
+  border-bottom: 2px solid var(--ink-2);
+  transform: rotate(-45deg);
+  align-self: center;
+  transition: transform 0.15s ease;
+}
+details.code[open] > summary::before { transform: rotate(45deg); }
+details.code .lbl { font-weight: 700; }
+details.code .file { font-family: var(--f-mono); font-size: 0.82em; color: var(--ink-2); overflow-wrap: anywhere; }
+details.code pre {
+  margin: 0;
+  border-top: 1px solid var(--line);
+  background: var(--code-bg);
+  color: var(--code-ink);
+  padding: 0.9rem 1rem;
+  overflow-x: auto;
+  font-size: 0.82rem;
+  line-height: 1.6;
+  border-radius: 0 0 8px 8px;
+  tab-size: 4;
+}
+details.code pre code { font-size: inherit; background: none; padding: 0; }
+.hljs-keyword, .hljs-built_in { color: var(--hl-kw); }
+.hljs-type { color: var(--hl-type); }
+.hljs-string { color: var(--hl-str); }
+.hljs-number, .hljs-literal { color: var(--hl-num); }
+.hljs-comment { color: var(--hl-com); font-style: italic; }
+.hljs-title, .hljs-title.function_ { color: var(--hl-fn); }
+.hljs-meta { color: var(--hl-type); }
+
+.tools { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 1rem 0 0; }
+.tools button {
+  font: inherit;
+  font-size: var(--step--1);
+  padding: 0.35rem 0.8rem;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+}
+.tools button:hover { border-color: var(--ink-2); }
+
+/* 1ms の流れ */
+ol.flow { list-style: none; padding: 0; margin: 1rem 0; display: grid; gap: 0.4rem; counter-reset: flow; }
+ol.flow > li {
+  counter-increment: flow;
+  display: grid;
+  grid-template-columns: 2.2rem minmax(0, 1fr);
+  gap: 0.6rem;
+  align-items: start;
+  margin: 0;
+  padding: 0.5rem 0.7rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: var(--step--1);
+  line-height: 1.65;
+}
+ol.flow > li::before {
+  content: counter(flow);
+  font-family: var(--f-mono);
+  font-weight: 600;
+  color: var(--move);
+  text-align: right;
+}
+ol.flow > li > div { min-width: 0; }
+
+footer.end { margin-top: 3rem; padding-top: 1.2rem; border-top: 1px solid var(--line); color: var(--ink-2); font-size: var(--step--1); }
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; scroll-behavior: auto !important; }
+}
+</style>
+
+</head>
+<body>
+<div class="page">
+<article>
+
+<header class="masthead">
+  <div>
+    <p class="eyebrow">クラシックマウス ／ STM32F405 ／ C</p>
+    <h1>マイクロマウス「yuho」のソフトウェア紹介</h1>
+    <p class="lead">yuho は，16 × 16 区画のクラシック競技を走るマイクロマウスです．この記事は，そのファームウェアと PC の道具が，どの機能とどうつながって動いているかを紹介します．</p>
+    <p class="byline">2026-10-13 ／ 対象のコード: master の 34f1d1c ／ コードと開発記録をもとに Claude Code が書きました</p>
+  </div>
+  <svg class="cell-mark" viewBox="0 0 224 244" role="img" aria-label="1区画の大きさ: 180mm，柱 12mm 角，機体 100 × 70mm">
+    <rect x="22" y="22" width="180" height="180" class="fill-surface"/>
+    <rect x="16" y="28" width="12" height="168" class="wall"/>
+    <rect x="28" y="16" width="168" height="12" class="wall"/>
+    <rect x="16" y="16" width="12" height="12" class="post"/>
+    <rect x="196" y="16" width="12" height="12" class="post"/>
+    <rect x="16" y="196" width="12" height="12" class="post"/>
+    <rect x="196" y="196" width="12" height="12" class="post"/>
+    <path d="M77,149.7 V67.7 Q77,49.7 92,49.7 H132 Q147,49.7 147,67.7 V149.7 Z" class="box-think"/>
+    <path d="M112,96 L112,64 M104,72 L112,62 L120,72" class="ln-think"/>
+    <circle cx="112" cy="112" r="2.5" class="fill-ink"/>
+    <path d="M22,222 H202 M22,216 V228 M202,216 V228" class="ln"/>
+    <text x="112" y="240" text-anchor="middle">区画 180mm</text>
+    <text x="214" y="12" text-anchor="end">柱 12mm 角</text>
+    <text x="112" y="168" text-anchor="middle">機体 100 × 70</text>
+  </svg>
+</header>
+
+<dl class="specs">
+  <div><dt>マイコン</dt><dd>STM32F405RGT6(Cortex-M4F，168MHz)</dd></div>
+  <div><dt>言語と土台</dt><dd>C．STM32CubeIDE と CubeMX が作る HAL の上に3つの層</dd></div>
+  <div><dt>制御</dt><dd>TIM6 の 1kHz の割り込み．RTOS なし</dd></div>
+  <div><dt>センサー</dt><dd>赤外線の壁センサー4つ，エンコーダ2つ，ジャイロ ICM-42688-P</dd></div>
+  <div><dt>記録</dt><dd>走りながら microSD へ流す(5ms ごとに 34 列)</dd></div>
+  <div><dt>PC の道具</dt><dd>maze_sim，plant_sim，turn_sim，ログを見る道具</dd></div>
+</dl>
+
+<details class="toc-inline">
+  <summary>目次</summary>
+  <nav class="toc" aria-label="目次"><ol>
+<li><a href="#intro"><span class="tn"></span><span>はじめに</span></a>
+</li>
+<li><a href="#ch1"><span class="tn">1</span><span>全体像</span></a>
+<ol>
+<li><a href="#s1-1"><span class="tn">1.1</span><span>マイクロマウスが解いている問題</span></a></li>
+<li><a href="#s1-2"><span class="tn">1.2</span><span>機能の地図</span></a></li>
+<li><a href="#s1-3"><span class="tn">1.3</span><span>考える流れと動かす流れ</span></a></li>
+<li><a href="#s1-4"><span class="tn">1.4</span><span>共通の物差し</span></a></li>
+</ol></li>
+<li><a href="#ch2"><span class="tn">2</span><span>経路を決める</span></a>
+<ol>
+<li><a href="#s2-1"><span class="tn">2.1</span><span>迷路の地図: 1バイトに2つの見方</span></a></li>
+<li><a href="#s2-2"><span class="tn">2.2</span><span>向き付きの Dijkstra で次の一手を決める</span></a></li>
+<li><a href="#s2-3"><span class="tn">2.3</span><span>経路を動きの列にし，走る時間を見積もる</span></a></li>
+<li><a href="#s2-4"><span class="tn">2.4</span><span>迷路を覚えておく</span></a></li>
+</ol></li>
+<li><a href="#ch3"><span class="tn">3</span><span>探索 ― 判断と走行を重ねる</span></a>
+<ol>
+<li><a href="#s3-1"><span class="tn">3.1</span><span>1区画のリズム</span></a></li>
+<li><a href="#s3-2"><span class="tn">3.2</span><span>分かっている区間はまとめて走る</span></a></li>
+<li><a href="#s3-3"><span class="tn">3.3</span><span>最短経路が決まるまで調べる(全面探索)</span></a></li>
+<li><a href="#s3-4"><span class="tn">3.4</span><span>スタート・ゴール・行き止まり</span></a></li>
+<li><a href="#s3-5"><span class="tn">3.5</span><span>読み違いへの備え(今の課題)</span></a></li>
+</ol></li>
+<li><a href="#ch4"><span class="tn">4</span><span>最短走行 ― 走る前に決める</span></a>
+<ol>
+<li><a href="#s4-1"><span class="tn">4.1</span><span>地図から指令の列へ</span></a></li>
+<li><a href="#s4-2"><span class="tn">4.2</span><span>速さを選ぶ</span></a></li>
+<li><a href="#s4-3"><span class="tn">4.3</span><span>走っている間</span></a></li>
+<li><a href="#s4-4"><span class="tn">4.4</span><span>ゴールの後</span></a></li>
+</ol></li>
+<li><a href="#ch5"><span class="tn">5</span><span>動きを指令にする</span></a>
+<ol>
+<li><a href="#s5-1"><span class="tn">5.1</span><span>動きの指令</span></a></li>
+<li><a href="#s5-2"><span class="tn">5.2</span><span>台形</span></a></li>
+<li><a href="#s5-3"><span class="tn">5.3</span><span>スラロームの形と滑り</span></a></li>
+<li><a href="#s5-4"><span class="tn">5.4</span><span>大回り</span></a></li>
+</ol></li>
+<li><a href="#ch6"><span class="tn">6</span><span>軌道に沿って動かす</span></a>
+<ol>
+<li><a href="#s6-1"><span class="tn">6.1</span><span>1ms の割り込みの流れ</span></a></li>
+<li><a href="#s6-2"><span class="tn">6.2</span><span>状態推定</span></a></li>
+<li><a href="#s6-3"><span class="tn">6.3</span><span>FF が主役，FB は残りを直す</span></a></li>
+<li><a href="#s6-4"><span class="tn">6.4</span><span>I 項を目盛りにして FF を合わせる</span></a></li>
+</ol></li>
+<li><a href="#ch7"><span class="tn">7</span><span>センサーで位置と向きを直す</span></a>
+<ol>
+<li><a href="#s7-1"><span class="tn">7.1</span><span>横の壁で真ん中へ(壁の制御)</span></a></li>
+<li><a href="#s7-2"><span class="tn">7.2</span><span>壁切れで前後を直す</span></a></li>
+<li><a href="#s7-3"><span class="tn">7.3</span><span>前の壁で曲がり始めを合わせる</span></a></li>
+<li><a href="#s7-4"><span class="tn">7.4</span><span>尻当てで基準を取り直す</span></a></li>
+</ol></li>
+<li><a href="#ch8"><span class="tn">8</span><span>感じる・選ぶ・残す・止める</span></a>
+<ol>
+<li><a href="#s8-1"><span class="tn">8.1</span><span>壁センサー</span></a></li>
+<li><a href="#s8-2"><span class="tn">8.2</span><span>エンコーダとジャイロ</span></a></li>
+<li><a href="#s8-3"><span class="tn">8.3</span><span>モードを選ぶ</span></a></li>
+<li><a href="#s8-4"><span class="tn">8.4</span><span>ログ: 走りながら SD へ流す</span></a></li>
+<li><a href="#s8-5"><span class="tn">8.5</span><span>止める</span></a></li>
+</ol></li>
+<li><a href="#ch9"><span class="tn">9</span><span>開発を支える仕組み</span></a>
+<ol>
+<li><a href="#s9-1"><span class="tn">9.1</span><span>値は params.h に集める</span></a></li>
+<li><a href="#s9-2"><span class="tn">9.2</span><span>同じコードを PC で動かす</span></a></li>
+<li><a href="#s9-3"><span class="tn">9.3</span><span>ログからモデルを作る</span></a></li>
+<li><a href="#s9-4"><span class="tn">9.4</span><span>記録を残す</span></a></li>
+</ol></li>
+<li><a href="#ch10"><span class="tn">10</span><span>再利用できる知識</span></a>
+<ol>
+<li><a href="#s10-1"><span class="tn">10.1</span><span>計算とハードを分ける</span></a></li>
+<li><a href="#s10-2"><span class="tn">10.2</span><span>割り込みと値を共有するときの決まり</span></a></li>
+<li><a href="#s10-3"><span class="tn">10.3</span><span>電圧で考え，I 項を目盛りにする</span></a></li>
+<li><a href="#s10-4"><span class="tn">10.4</span><span>目標は積分して戻さない</span></a></li>
+<li><a href="#s10-5"><span class="tn">10.5</span><span>減速度を毎 tick 計算し直す</span></a></li>
+<li><a href="#s10-6"><span class="tn">10.6</span><span>SD を止めずに書く</span></a></li>
+<li><a href="#s10-7"><span class="tn">10.7</span><span>Dijkstra を速くする: 打ち切りと Dial</span></a></li>
+<li><a href="#s10-8"><span class="tn">10.8</span><span>小さな定石</span></a></li>
+</ol></li>
+<li><a href="#appx-a"><span class="tn">A</span><span>機能と実装の対応</span></a>
+</li>
+<li><a href="#appx-b"><span class="tn">B</span><span>起動から走り出すまで</span></a>
+</li>
+<li><a href="#appx-c"><span class="tn">C</span><span>周期と時間の一覧</span></a>
+</li>
+<li><a href="#appx-d"><span class="tn">D</span><span>今わかっている課題</span></a>
+</li>
+</ol></nav>
+</details>
+
+<div class="tools">
+  <button type="button" id="open-all">コードをすべて開く</button>
+  <button type="button" id="close-all">コードをすべて閉じる</button>
+</div>
+
+<section class="chapter">
+<h2 id="intro">はじめに</h2>
+<p>この記事は，クラシックマウス「yuho」のソフトウェアを紹介します．yuho のソフトウェアは，マイコン STM32F405 の上で動く C のファームウェアと，PC で動く道具(迷路のシミュレータ，機体のシミュレータ，スラロームの計算，ログを見る道具)でできています．</p>
+<p>個々の関数の細かい仕様より，<strong>どの機能がどの機能とつながって動いているか</strong>を中心に書きます．全体の地図(1章)から始めて，経路を決める(2章)，探索(3章)，最短走行(4章)，動きの指令(5章)，制御(6章)，補正(7章)，センサーとログ(8章)と，「考える」側から「動かす」側へ進みます．9章は開発を支える道具，10章はほかの機体でも使える考え方です．</p>
+<p>yuho のコードは，計算だけを置く <span class="layer logic">logic</span> 層，手順と状態を受け持つ <span class="layer app">app</span> 層，ハードに触る <span class="layer iface">interface</span> 層の3つに分けてあります．この記事では層ごとではなく機能ごとに並べ，図と表の中で層を色で示します．章の見出しの下の帯は，その章が「考える ↔ 動かす」のどのあたりを扱うかを表します．</p>
+<p>各節の終わりの「コード」を開くと，その節で説明した所のソースの抜粋を読めます．ファイルの場所は <code>Core/Src/...</code> のように書きます．「(計算)」は式や設定値から求めた値，「(未確認)」は実機やデータシートで確かめていないことです．</p>
+<div class="note"><b>この記事について</b>
+<p>この記事は，yuho のコードと開発記録(<code>development_log.md</code>)をもとに Claude Code が書きました．対象のコードはブランチ master のコミット <code>34f1d1c</code> です．2026-10-11 の東北地区大会で走らせたコード(<code>832f354</code>)に，試験のモード LED_ALL_ON を足したものです．分からない所は，コードを開くか Claude Code に聞いてください．</p></div>
+</section>
+
+<section class="chapter">
+<h2 id="ch1"><span class="num">1</span>全体像</h2>
+<div class="axis" aria-hidden="true"><span>考える</span><span class="bar"><span class="span" style="left:0;width:100%"></span></span><span>動かす</span></div>
+<p class="chapter-lead">yuho が何を解いていて，どの機能がどうつながっているかを先に見渡します．</p>
+
+<h3 id="s1-1"><span class="num">1.1</span>マイクロマウスが解いている問題</h3>
+<p>マウスの仕事は2つです．</p>
+<ul>
+  <li><strong>探索</strong>: 壁の分からない迷路を走りながら壁を読み，ゴールまでの道を見つけて，スタートへ戻る．</li>
+  <li><strong>最短走行</strong>: 分かった壁だけで経路を決め，できるだけ速く走る．</li>
+</ul>
+<p>どちらも，2つのループを重ねて動いています(図1)．遅いループは区画の境界ごとに「次に何をするか」を決め，速いループは 1ms ごとに「決めたとおりに動く」ように車輪を回します．</p>
+<p>yuho では，遅いループがメイン(モードの関数の中の待ちのループ)，速いループがタイマー TIM6 の 1kHz の割り込みです．RTOS は使っていません．探索で直進を 600mm/s にすると1区画(180mm)は 0.3 秒なので(計算)，メインが1回判断する間に，割り込みはおよそ 300 回制御を回します．</p>
+<p>2つのループの間でやり取りする言葉が<strong>動きの指令</strong>です．指令は「直進」「超信地旋回(その場で回る)」「スラローム(走りながら曲がる)」の3種類で，どれも「距離か角度・最高速度・終わりの速さ・加速度」で台形の目標を決めます(5章)．</p>
+
+<figure class="fig">
+<div class="fig-box wide">
+<svg viewBox="0 0 880 290" role="img" aria-label="メインと割り込みの2つのループ">
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="fill-dim"/></marker>
+    <marker id="ah-think" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="fill-think"/></marker>
+    <marker id="ah-move" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="fill-move"/></marker>
+  </defs>
+  <rect x="10" y="16" width="340" height="256" rx="12" class="box-think"/>
+  <text x="28" y="46" class="t-l t-think">メイン(考える)</text>
+  <text x="28" y="68" class="t-s t-dim">区画ごと．600mm/s なら約 0.3 秒に1回</text>
+  <rect x="25" y="92" width="145" height="46" rx="8" class="box"/>
+  <text x="97.5" y="120" text-anchor="middle" class="t-m">壁を読む</text>
+  <rect x="190" y="92" width="145" height="46" rx="8" class="box"/>
+  <text x="262.5" y="120" text-anchor="middle" class="t-m">次の一手を決める</text>
+  <rect x="190" y="190" width="145" height="46" rx="8" class="box"/>
+  <text x="262.5" y="218" text-anchor="middle" class="t-m">動きを指令する</text>
+  <rect x="25" y="190" width="145" height="46" rx="8" class="box"/>
+  <text x="97.5" y="210" text-anchor="middle" class="t-m">着くまで待つ</text>
+  <text x="97.5" y="228" text-anchor="middle" class="t-s t-dim">その間に SD へ</text>
+  <path d="M170,115 H188" class="ln" marker-end="url(#ah)"/>
+  <path d="M262.5,138 V188" class="ln" marker-end="url(#ah)"/>
+  <path d="M190,213 H172" class="ln" marker-end="url(#ah)"/>
+  <path d="M97.5,190 V140" class="ln" marker-end="url(#ah)"/>
+
+  <rect x="530" y="16" width="340" height="256" rx="12" class="box-move"/>
+  <text x="548" y="46" class="t-l t-move">割り込み(動かす)</text>
+  <text x="548" y="68" class="t-s t-dim">1ms ごと(TIM6，1kHz，優先度 0)</text>
+  <rect x="545" y="92" width="145" height="46" rx="8" class="box"/>
+  <text x="617.5" y="120" text-anchor="middle" class="t-m">センサーを読む</text>
+  <rect x="710" y="92" width="145" height="46" rx="8" class="box"/>
+  <text x="782.5" y="120" text-anchor="middle" class="t-m">目標を1歩進める</text>
+  <rect x="710" y="190" width="145" height="46" rx="8" class="box"/>
+  <text x="782.5" y="218" text-anchor="middle" class="t-m">制御して PWM</text>
+  <rect x="545" y="190" width="145" height="46" rx="8" class="box"/>
+  <text x="617.5" y="218" text-anchor="middle" class="t-m">ログの1行を写す</text>
+  <path d="M690,115 H708" class="ln" marker-end="url(#ah)"/>
+  <path d="M782.5,138 V188" class="ln" marker-end="url(#ah)"/>
+  <path d="M710,213 H692" class="ln" marker-end="url(#ah)"/>
+  <path d="M617.5,190 V140" class="ln" marker-end="url(#ah)"/>
+
+  <path d="M352,115 H526" class="ln-think" marker-end="url(#ah-think)"/>
+  <text x="439" y="104" text-anchor="middle" class="t-m t-think">動きの指令</text>
+  <text x="439" y="136" text-anchor="middle" class="t-s t-dim">直進・超信地旋回・スラローム</text>
+  <path d="M528,213 H354" class="ln-move" marker-end="url(#ah-move)"/>
+  <text x="439" y="202" text-anchor="middle" class="t-s t-move">目標の距離・壁切れ</text>
+  <text x="439" y="232" text-anchor="middle" class="t-s t-dim">動きが終わった</text>
+</svg>
+</div>
+<figcaption><b>図1</b>区画ごとに「何をするか」を決めるメインと，1ms ごとに「そのとおりに動く」割り込み．間は動きの指令でつなぐ．</figcaption>
+</figure>
+
+<h3 id="s1-2"><span class="num">1.2</span>機能の地図</h3>
+<p>主な機能とつながりを地図にしました(図2)．横の並びは「考える」から「動かす」へ，枠の色はコードの層です．経路を決める機能は左に，車輪を回す機能は右に寄ります．探索と最短走行はその間で，判断と動きをつなぎます．</p>
+
+<figure class="fig">
+<div class="fig-box wide">
+<svg viewBox="0 0 900 470" role="img" aria-label="機能の地図">
+  <defs>
+    <linearGradient id="g-axis" x1="0" x2="1" y1="0" y2="0">
+      <stop offset="0" class="grad-think"/>
+      <stop offset="0.5" class="grad-app"/>
+      <stop offset="1" class="grad-move"/>
+    </linearGradient>
+    <marker id="ah2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="fill-dim"/></marker>
+  </defs>
+  <rect x="8" y="40" width="884" height="392" rx="14" fill="url(#g-axis)" opacity="0.12"/>
+  <text x="18" y="27" class="t-l t-think">考える</text>
+  <text x="882" y="27" text-anchor="end" class="t-l t-move">動かす</text>
+  <path d="M86,22 H806" class="ln-faint" marker-end="url(#ah2)"/>
+
+  <path d="M820,85 V58 H285 V123" class="ln" marker-end="url(#ah2)"/>
+  <text x="560" y="52" text-anchor="middle" class="t-s t-dim">壁を読む(境界の 12mm 手前)</text>
+  <path d="M95,122 V178" class="ln" marker-end="url(#ah2)"/>
+  <text x="102" y="155" class="t-s t-dim">地図を見る</text>
+  <path d="M210,137 L172,106" class="ln" marker-end="url(#ah2)"/>
+  <text x="204" y="112" class="t-s t-dim">壁を書く</text>
+  <path d="M172,203 L208,165" class="ln" marker-end="url(#ah2)"/>
+  <text x="176" y="176" class="t-s t-dim">一手</text>
+  <path d="M172,222 L212,292" class="ln" marker-end="url(#ah2)"/>
+  <text x="158" y="262" class="t-s t-dim">最短経路</text>
+  <path d="M172,317 H208" class="ln" marker-end="url(#ah2)"/>
+  <path d="M232,176 L162,388" class="ln-dash" marker-end="url(#ah2)"/>
+  <text x="200" y="372" class="t-s t-dim">終わりに書く</text>
+  <path d="M172,410 L246,342" class="ln-dash" marker-end="url(#ah2)"/>
+  <text x="214" y="402" class="t-s t-dim">走る前に読む</text>
+  <path d="M362,162 L395,212" class="ln" marker-end="url(#ah2)"/>
+  <path d="M362,305 L395,250" class="ln" marker-end="url(#ah2)"/>
+  <text x="372" y="292" class="t-s t-dim">指令</text>
+  <path d="M547,232 H573" class="ln" marker-end="url(#ah2)"/>
+  <text x="560" y="222" text-anchor="middle" class="t-s t-dim">目標</text>
+  <path d="M727,232 H743" class="ln" marker-end="url(#ah2)"/>
+  <path d="M743,110 H727" class="ln" marker-end="url(#ah2)"/>
+  <path d="M650,135 V203" class="ln" marker-end="url(#ah2)"/>
+  <text x="657" y="175" class="t-s t-dim">向き</text>
+  <path d="M573,104 L364,142" class="ln" marker-end="url(#ah2)"/>
+  <text x="470" y="112" text-anchor="middle" class="t-s t-dim">境界の位置</text>
+  <path d="M808,136 L716,206" class="ln" marker-end="url(#ah2)"/>
+  <text x="792" y="180" class="t-s t-dim">速さ・向き</text>
+  <path d="M650,257 V338" class="ln" marker-end="url(#ah2)"/>
+  <text x="657" y="305" class="t-s t-dim">値を写す</text>
+
+  <rect x="20" y="70" width="150" height="50" rx="9" class="box-think"/>
+  <text x="95" y="100" text-anchor="middle" class="t-m">迷路の地図</text>
+  <rect x="20" y="180" width="150" height="50" rx="9" class="box-think"/>
+  <text x="95" y="201" text-anchor="middle" class="t-m">経路の計算</text>
+  <text x="95" y="220" text-anchor="middle" class="t-s t-dim">Dijkstra・足立法</text>
+  <rect x="20" y="292" width="150" height="50" rx="9" class="box-think"/>
+  <text x="95" y="313" text-anchor="middle" class="t-m">指令の列と時間</text>
+  <text x="95" y="332" text-anchor="middle" class="t-s t-dim t-mono">RunPath</text>
+  <rect x="20" y="388" width="150" height="50" rx="9" class="box-move"/>
+  <text x="95" y="409" text-anchor="middle" class="t-m">地図の記憶</text>
+  <text x="95" y="428" text-anchor="middle" class="t-s t-dim">flash</text>
+
+  <rect x="210" y="125" width="150" height="50" rx="9" class="box-app"/>
+  <text x="285" y="146" text-anchor="middle" class="t-m">探索</text>
+  <text x="285" y="165" text-anchor="middle" class="t-s t-dim t-mono">SearchLoop</text>
+  <rect x="210" y="292" width="150" height="50" rx="9" class="box-app"/>
+  <text x="285" y="313" text-anchor="middle" class="t-m">最短走行</text>
+  <text x="285" y="332" text-anchor="middle" class="t-s t-dim t-mono">RunList_Drive</text>
+
+  <rect x="397" y="207" width="150" height="50" rx="9" class="box-app"/>
+  <text x="472" y="228" text-anchor="middle" class="t-m">動きの指令</text>
+  <text x="472" y="247" text-anchor="middle" class="t-s t-dim">台形・スラローム</text>
+
+  <rect x="575" y="85" width="150" height="50" rx="9" class="box-think"/>
+  <text x="650" y="106" text-anchor="middle" class="t-m">補正</text>
+  <text x="650" y="125" text-anchor="middle" class="t-s t-dim">壁の制御・壁切れ・前壁</text>
+  <rect x="575" y="207" width="150" height="50" rx="9" class="box-app"/>
+  <text x="650" y="228" text-anchor="middle" class="t-m">制御</text>
+  <text x="650" y="247" text-anchor="middle" class="t-s t-dim">FF + PI，向き・位置</text>
+  <rect x="575" y="340" width="150" height="50" rx="9" class="box-app"/>
+  <text x="650" y="361" text-anchor="middle" class="t-m">ログ</text>
+  <text x="650" y="380" text-anchor="middle" class="t-s t-dim">走りながら SD へ</text>
+
+  <rect x="745" y="85" width="140" height="50" rx="9" class="box-move"/>
+  <text x="815" y="106" text-anchor="middle" class="t-m">センサー</text>
+  <text x="815" y="125" text-anchor="middle" class="t-s t-dim">壁・車輪・ジャイロ</text>
+  <rect x="745" y="207" width="140" height="50" rx="9" class="box-move"/>
+  <text x="815" y="228" text-anchor="middle" class="t-m">モーター</text>
+  <text x="815" y="247" text-anchor="middle" class="t-s t-dim">PWM と向き</text>
+
+  <rect x="616" y="412" width="12" height="12" rx="2" class="box-think"/>
+  <text x="634" y="423" class="t-s">logic</text>
+  <rect x="690" y="412" width="12" height="12" rx="2" class="box-app"/>
+  <text x="708" y="423" class="t-s">app</text>
+  <rect x="756" y="412" width="12" height="12" rx="2" class="box-move"/>
+  <text x="774" y="423" class="t-s">interface</text>
+</svg>
+</div>
+<figcaption><b>図2</b>機能の地図．背景は「考える」から「動かす」へのグラデーション，枠の色は層(青 logic，紫 app，赤 interface)．補正は計算(logic)と手順(app)にまたがる．</figcaption>
+</figure>
+
+<div class="tbl">
+<table>
+  <thead><tr><th>機能</th><th>役割</th><th>主につながる相手</th><th>層</th><th>節</th></tr></thead>
+  <tbody>
+    <tr><td>迷路の地図</td><td>読んだ壁を2つの見方で持つ</td><td>探索，最短走行，flash，ログ</td><td><span class="layer logic">logic</span></td><td>2.1</td></tr>
+    <tr><td>経路の計算</td><td>次の一手と最短経路を決める</td><td>迷路の地図，探索，最短走行</td><td><span class="layer logic">logic</span></td><td>2.2</td></tr>
+    <tr><td>指令の列と時間</td><td>経路を動きの列にし，走る時間を見積もる</td><td>最短走行，探索(分かっている区間)</td><td><span class="layer logic">logic</span></td><td>2.3</td></tr>
+    <tr><td>地図の記憶</td><td>探索の結果を flash に残す</td><td>探索，最短走行</td><td><span class="layer iface">interface</span></td><td>2.4</td></tr>
+    <tr><td>探索</td><td>判断と走行を重ねる</td><td>経路の計算，動きの指令，補正，ログ</td><td><span class="layer app">app</span></td><td>3章</td></tr>
+    <tr><td>最短走行</td><td>走る前に決めて，走る間は流すだけ</td><td>指令の列，動きの指令，補正</td><td><span class="layer app">app</span></td><td>4章</td></tr>
+    <tr><td>動きの指令</td><td>考える側と動かす側の共通語(台形・スラローム)</td><td>探索，最短走行，制御</td><td><span class="layer app">app</span> <span class="layer logic">logic</span></td><td>5章</td></tr>
+    <tr><td>状態推定と制御</td><td>目標に沿って動かす</td><td>動きの指令，補正，センサー，モーター</td><td><span class="layer app">app</span> <span class="layer logic">logic</span></td><td>6章</td></tr>
+    <tr><td>補正</td><td>位置と向きのずれを直す</td><td>センサー，制御，探索，最短走行</td><td><span class="layer logic">logic</span> <span class="layer app">app</span></td><td>7章</td></tr>
+    <tr><td>センサー，モード選択，ログ，フェイルセーフ</td><td>感じる・選ぶ・残す・止める</td><td>ほぼすべて</td><td><span class="layer iface">interface</span> <span class="layer app">app</span></td><td>8章</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p>層の決まりは「副作用があるか」です．副作用のない計算(PID，台形，壁の制御，スラロームの形，迷路の判断，最短経路)はすべて logic に置き，logic は HAL も interface も呼びません．そのため，同じ C のソースを PC でコンパイルしてシミュレーションできます(9章)．interface が上の層を呼ぶのは，HAL が名前を決めている割り込みのコールバック(<code>interface/timer.c</code>)の1か所だけです．</p>
+
+<h3 id="s1-3"><span class="num">1.3</span>考える流れと動かす流れ</h3>
+<p>割り込みの優先度は 0(一番高い)で，SD の転送(SDIO 5，DMA 6)や SysTick(15)より上です．そのため，メインや SD が何をしていても，制御は 1ms ごとに必ず動きます．</p>
+<p>割り込みの中では3つの関数を順に呼ぶだけです．壁センサーと電池を読み(<code>Sensor_ReadAll</code>)，制御を1周期進めて PWM を出し(<code>App_ControlTick</code>)，ログの1行を写します(<code>Logger_Sample</code>)．壁センサーの光が落ち着くのを待つ 50µs × 5 回が大部分で，合計は 0.3〜0.4ms と見積もっています(未確認)．残りの時間でメインが動きます．</p>
+<p>メインの仕事は，ほとんどが「待つ」ことです．探索なら，次の境界まで目標の距離が届くのを待つ間に，SD へログを送り，フェイルセーフを見ます．距離で待つときは <code>HAL_Delay</code> を使いません．500mm/s では 1ms で 0.5mm 進むので，待ちが遅れると壁を読む位置がずれるからです．</p>
+<p>2つの流れが同じ変数を触るときは，決まった形で受け渡します(図3)．</p>
+
+<figure class="fig">
+<div class="fig-box wide">
+<svg viewBox="0 0 880 320" role="img" aria-label="メインと割り込みの受け渡し">
+  <defs>
+    <marker id="ah3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="fill-dim"/></marker>
+  </defs>
+  <rect x="12" y="12" width="140" height="296" rx="12" class="box-think"/>
+  <text x="82" y="160" text-anchor="middle" class="t-l t-think">メイン</text>
+  <text x="82" y="182" text-anchor="middle" class="t-s t-dim">待ちのループ</text>
+  <rect x="728" y="12" width="140" height="296" rx="12" class="box-move"/>
+  <text x="798" y="160" text-anchor="middle" class="t-l t-move">割り込み</text>
+  <text x="798" y="182" text-anchor="middle" class="t-s t-dim">1ms ごと</text>
+
+  <path d="M156,60 H724" class="ln" marker-end="url(#ah3)"/>
+  <text x="440" y="50" text-anchor="middle" class="t-m">動きの指令: パラメータを全部書いてから，最後にフラグ</text>
+  <path d="M156,106 H724" class="ln" marker-end="url(#ah3)"/>
+  <text x="440" y="96" text-anchor="middle" class="t-m">設定のフラグ: 制御の有効・壁の制御・尻当て</text>
+  <path d="M156,152 H724" class="ln" marker-end="url(#ah3)"/>
+  <text x="440" y="142" text-anchor="middle" class="t-m">頼み: 向きを 0 に，ゼロ点を測り直す(書き換えるのは割り込み)</text>
+  <path d="M724,198 H156" class="ln" marker-end="url(#ah3)"/>
+  <text x="440" y="188" text-anchor="middle" class="t-m">壁切れ: 値を書いてから，最後に通し番号を進める</text>
+  <path d="M724,244 H156" class="ln" marker-end="url(#ah3)"/>
+  <text x="440" y="234" text-anchor="middle" class="t-m">測った値: 壁センサー・目標の距離・ジャイロ(読むだけ)</text>
+  <path d="M158,290 H722" class="ln" marker-start="url(#ah3)" marker-end="url(#ah3)"/>
+  <text x="440" y="280" text-anchor="middle" class="t-m">イベント(順番待ち 32)とログのブロック(24KB × 2)</text>
+</svg>
+</div>
+<figcaption><b>図3</b>メインから割り込みへは「書いてから最後にフラグ」，割り込みからメインへは「書いてから最後に番号」．割り込みの中では待たない．</figcaption>
+</figure>
+
+<ul>
+  <li><strong>動きの指令</strong>は，パラメータを全部書いてから最後にフラグを立てます．フラグを先に立てると，書いている途中で割り込みが取り込むことがあるからです．割り込みは次の tick の始めにフラグを見て取り込み，フラグを下ろします．</li>
+  <li><strong>割り込みからの知らせ</strong>(壁切れ)は，値を書いてから最後に通し番号を進めます．メインは番号が変わったときだけ値を読みます．</li>
+  <li><strong>頼み</strong>(向きを 0 にする，ジャイロのゼロ点を測り直す)は，メインがフラグや回数を書いて待ち，実際に書き換えるのは割り込みです．足し込んでいる途中で 0 にされることがありません．</li>
+  <li><strong>イベントの記録</strong>はどちらからも呼べます．入れる間だけ割り込みを止め，止める前の状態に戻します(PRIMASK を保存して戻す)．割り込みの中から呼ばれたときに，勝手に割り込みを有効に戻さないためです．</li>
+  <li><strong>割り込みの中では待ちません</strong>．ログのブロックが両方いっぱいなら，その行は捨てて数えます．</li>
+</ul>
+
+<details class="code"><summary><span class="lbl">コード</span><span>1ms の割り込みの入口</span><span class="file">Core/Src/interface/timer.c</span></summary><pre><code class="language-c">// TIM6周期割り込み(1kHz)。中身は書かず、appの関数を呼ぶだけに留める。
+void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim) {
+  if (htim-&gt;Instance != TIM6) return;
+
+  Sensor_ReadAll();
+  App_ControlTick();
+  Logger_Sample(); // このtickで確定した値を記録する
+}</code></pre></details>
+<details class="code"><summary><span class="lbl">コード</span><span>メインが動きの指令を渡す</span><span class="file">Core/Src/app/control_loop.c</span></summary><pre><code class="language-c">void App_StartStraightAD(float distance_mm, float v_max, float v_end, float accel, float decel) {
+    s_pending.type = MOTION_STRAIGHT;
+    s_pending.distance = fabsf(distance_mm);
+    s_pending.v_max = v_max;
+    s_pending.v_end = v_end;
+    s_pending.accel = accel;
+    s_pending.decel = decel;
+    s_pending.sign = (distance_mm &gt;= 0.0f) ? 1.0f : -1.0f;
+    s_motion_done = false;
+    s_start_pending = true; // 最後に立てる
+    Logger_Event(LOG_EV_STRAIGHT, distance_mm, v_max, v_end, accel, decel);
+}</code></pre></details>
+<details class="code"><summary><span class="lbl">コード</span><span>割り込みが壁切れを見つけ，最後に通し番号を進める</span><span class="file">Core/Src/app/control_loop.c</span></summary><pre><code class="language-c">typedef struct {
+    bool above;          // しきい値より上(壁あり)
+    float above_from;    // 壁ありになった目標の距離
+} EdgeTrack;
+
+// ISR から呼ぶ。直進していないときは追わない(見つけ直しになる)。
+static void UpdateWallEdge(EdgeTrack *t, uint16_t value, uint16_t th, uint8_t side, bool moving) {
+    if (!moving) { t-&gt;above = false; return; }
+    if (value &gt; th) {
+        if (!t-&gt;above) { t-&gt;above = true; t-&gt;above_from = s_pos_ref_mm; }
+        return;
+    }
+    if (t-&gt;above) {
+        t-&gt;above = false;
+        if (s_pos_ref_mm - t-&gt;above_from &gt;= WALL_EDGE_MIN_WALL_MM) {   // 30mm 以上続いた壁だけ
+            s_edge_side = side;
+            s_edge_pos_ref = s_pos_ref_mm;
+            s_edge_seq++; // 最後に進める(メインはこれが変わったら読む)
+            Logger_Event(LOG_EV_WALL_EDGE, (float)side, s_pos_ref_mm, s_dist_mm, 0.0f, 0.0f);
+        }
+    }
+}</code></pre></details>
+<details class="code"><summary><span class="lbl">コード</span><span>どこからでも呼べるイベントの記録</span><span class="file">Core/Src/app/logger.c</span></summary><pre><code class="language-c">void Logger_Event(uint16_t code, float a, float b, float c, float d, float e) {
+    if (s_state != LOGGER_RECORDING) return;
+    // メインからも ISR からも呼べるよう、入れる間だけ割り込みを止める
+    uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    uint32_t next = (s_ev_head + 1u) % EVENT_FIFO_SIZE;   // 32
+    if (next == s_ev_tail) {
+        s_ev_dropped++;                                     // いっぱい: 捨てて数える
+    } else {
+        float *ev = s_ev_fifo[s_ev_head];
+        ev[0] = (float)code; ev[1] = a; ev[2] = b; ev[3] = c; ev[4] = d; ev[5] = e;
+        s_ev_head = next;
+    }
+    __set_PRIMASK(primask);                                 // 元の状態に戻す
+}
+
+// ISR: 記録する行に、順番待ちのイベントを1つ入れる(なければ 0)
+static void TakeEvent(void) {
+    if (s_ev_tail != s_ev_head) {
+        memcpy(s_ev_row, s_ev_fifo[s_ev_tail], sizeof(s_ev_row));
+        s_ev_tail = (s_ev_tail + 1u) % EVENT_FIFO_SIZE;
+    } else {
+        memset(s_ev_row, 0, sizeof(s_ev_row));
+    }
+}</code></pre></details>
+
+<h3 id="s1-4"><span class="num">1.4</span>共通の物差し</h3>
+<p>機能どうしをゆるくつなぐために，次の物差しをそろえています．</p>
+<ul>
+  <li><strong>物理の単位</strong>: 中の計算は mm，mm/s，rad/s，V で行い，最後に電池の電圧で割って PWM にします．電池が 8.2V から 7.4V に下がっても，同じ指令で同じように動きます．</li>
+  <li><strong>目標の距離</strong>: 制御を有効にした時点を 0 として，目標の速さを積分し続けた値です．動きごとに 0 に戻しません．メインは区画の境界を「目標の距離が何 mm になる所」で表し，次の境界はその 180mm 先です．壁を読んだり経路を計算したりする間に進んだ分は，次の指令の距離から自然に引かれます．</li>
+  <li><strong>迷路の軸の向き</strong>: 目標の角速度を積分した値です．90° 回る指令ならちょうど 90° 進むので，実際の向きが 89.5° で止まっても，残りの 0.5° は次の動きの間に直り，ずれが積み重なりません．</li>
+  <li><strong>迷路の座標</strong>: 区画と向きを知っているのは，探索の判断(logic)と探索・最短走行の手順(app)だけです．割り込みは迷路を知らず，距離と向きだけで動きます．</li>
+</ul>
+<p>尻当て(後ろの壁に押し当てる)の後に制御を有効にし直すと，目標の距離が 0，目標の向きが今の向きになります．これが新しい基準です(7.4)．</p>
+
+<details class="code"><summary><span class="lbl">コード</span><span>目標の距離と向きを積分し，動きごとに戻さない</span><span class="file">Core/Src/app/control_loop.c</span></summary><pre><code class="language-c">    if (control_active) {
+        s_angle_axis_deg += s_target_omega_dps * CONTROL_DT_S;   // 迷路の軸の向き
+        s_pos_ref_mm += s_target_mm_s * CONTROL_DT_S;            // 目標の距離
+        s_dist_mm += 0.5f * (s_actual.left_mm_s + s_actual.right_mm_s) * CONTROL_DT_S; // 進んだ距離
+        if (!s_position_hold || s_wall_push) s_pos_ref_mm = s_dist_mm; // 位置を保たない間は、今の距離に合わせておく
+        if (s_wall_push) {                                        // 壁に押し当てている間は、壁にそろう向きに任せる
+            s_angle_axis_deg = s_gyro_angle_deg;
+            s_wall_offset_deg = 0.0f;
+        }
+    } else {                                                      // 無効の間は今の向き・0 に合わせておく
+        s_angle_axis_deg = s_gyro_angle_deg;
+        s_wall_offset_deg = 0.0f;
+        s_pos_ref_mm = 0.0f;
+        s_dist_mm = 0.0f;
+    }</code></pre></details>
+<details class="code"><summary><span class="lbl">コード</span><span>位置を「目標の距離の絶対値」で持つ</span><span class="file">Core/Src/app/search_run.c</span></summary><pre><code class="language-c">typedef struct {
+    float ref_mm;      // 基準点の目標の距離(真ん中か、次の境界)
+    bool at_center;    // 区画の真ん中で止まっている
+} DrivePos;
+
+// 今の速さのまま(または止まった状態から)、目標の距離が target_mm になる所まで直進する。
+static void StartStraightToV(float target_mm, float v_max, float v_end, float accel) {
+    float d = target_mm - App_GetTargetDistance();
+    if (d &lt; 1.0f) d = 1.0f;
+    App_StartStraight(d, v_max, v_end, accel);
+}</code></pre></details>
+<details class="code"><summary><span class="lbl">コード</span><span>距離で待つ(HAL_Delay しない)</span><span class="file">Core/Src/app/search_run.c</span></summary><pre><code class="language-c">static void CheckFailSafe(void) {
+    if (FailSafe_IsTripped()) {
+        // 原因をログに残し、ここまでのログを閉じてから止まる(FailSafe_Halt からは戻らない)
+        Ev(LOG_EV_FAILSAFE, (float)FailSafe_GetCause(), FailSafe_GetFilteredVoltage(), 0.0f, 0.0f, 0.0f);
+        App_ControlLoop_SetEnabled(false);
+        if (s_log_file) {
+            HAL_Delay(SEARCH_LOG_DECIMATION * 2u); // イベントが記録の行に入るのを待つ
+            Logger_StreamEnd(NULL);
+            s_log_file = false;
+        }
+        FailSafe_Halt();
+    }
+}
+
+// 目標の距離が target_mm に届くまで待つ(区画の境界で壁を読むため、遅れないよう HAL_Delay しない)。
+static bool WaitTargetDistance(float target_mm) {
+    uint32_t t0 = HAL_GetTick();
+    while (App_GetTargetDistance() &lt; target_mm) {
+        CheckFailSafe();
+        PollLog();
+        if (HAL_GetTick() - t0 &gt; SEARCH_STEP_TIMEOUT_MS) return false;
+    }
+    return true;
+}</code></pre></details>
+</section>
+
+<section class="chapter">
+<h2 id="ch2"><span class="num">2</span>経路を決める</h2>
+<div class="axis" aria-hidden="true"><span>考える</span><span class="bar"><span class="span" style="left:0;width:28%"></span></span><span>動かす</span></div>
+<p class="chapter-lead">迷路の地図を中心に，探索の一手，最短走行の経路，走る時間の見積もり，flash への保存がつながります．地図の記憶のほかは，すべて計算だけの logic 層です．</p>
+
+<h3 id="s2-1"><span class="num">2.1</span>迷路の地図: 1バイトに2つの見方</h3>
+<p>地図は1区画1バイト，16 × 16 で 256 バイトです(<code>WallMap</code>)．ビットの並びは，前の機体 BlueEyes(STM32F303K8)の地図と同じです(図4)．迷路の判断の多くは BlueEyes のコードを移して作り直したもので，同じ並びにしておくと，おかしな動きを BlueEyes と比べて切り分けられます．</p>
+
+<figure class="fig">
+<div class="fig-box wide">
+<svg viewBox="0 0 820 270" role="img" aria-label="壁の地図の1バイトの並び">
+  <text x="20" y="40" class="t-s t-dim t-mono">bit</text>
+  <text x="140" y="40" text-anchor="middle" class="t-s t-dim t-mono">7</text>
+  <text x="210" y="40" text-anchor="middle" class="t-s t-dim t-mono">6</text>
+  <text x="280" y="40" text-anchor="middle" class="t-s t-dim t-mono">5</text>
+  <text x="350" y="40" text-anchor="middle" class="t-s t-dim t-mono">4</text>
+  <text x="440" y="40" text-anchor="middle" class="t-s t-dim t-mono">3</text>
+  <text x="510" y="40" text-anchor="middle" class="t-s t-dim t-mono">2</text>
+  <text x="580" y="40" text-anchor="middle" class="t-s t-dim t-mono">1</text>
+  <text x="650" y="40" text-anchor="middle" class="t-s t-dim t-mono">0</text>
+  <rect x="110" y="50" width="60" height="44" rx="6" class="box-move"/>
+  <rect x="180" y="50" width="60" height="44" rx="6" class="box-move"/>
+  <rect x="250" y="50" width="60" height="44" rx="6" class="box-move"/>
+  <rect x="320" y="50" width="60" height="44" rx="6" class="box-move"/>
+  <rect x="410" y="50" width="60" height="44" rx="6" class="box-think"/>
+  <rect x="480" y="50" width="60" height="44" rx="6" class="box-think"/>
+  <rect x="550" y="50" width="60" height="44" rx="6" class="box-think"/>
+  <rect x="620" y="50" width="60" height="44" rx="6" class="box-think"/>
+  <text x="140" y="78" text-anchor="middle" class="t-m">北</text>
+  <text x="210" y="78" text-anchor="middle" class="t-m">東</text>
+  <text x="280" y="78" text-anchor="middle" class="t-m">南</text>
+  <text x="350" y="78" text-anchor="middle" class="t-m">西</text>
+  <text x="440" y="78" text-anchor="middle" class="t-m">北</text>
+  <text x="510" y="78" text-anchor="middle" class="t-m">東</text>
+  <text x="580" y="78" text-anchor="middle" class="t-m">南</text>
+  <text x="650" y="78" text-anchor="middle" class="t-m">西</text>
+  <path d="M110,104 V112 H380 V104" class="ln-move"/>
+  <text x="245" y="132" text-anchor="middle" class="t-m t-move">上位: 最短走行の見方</text>
+  <text x="245" y="152" text-anchor="middle" class="t-s t-dim">まだ見ていない壁は「ある」</text>
+  <path d="M410,104 V112 H680 V104" class="ln-think"/>
+  <text x="545" y="132" text-anchor="middle" class="t-m t-think">下位: 探索の見方</text>
+  <text x="545" y="152" text-anchor="middle" class="t-s t-dim">まだ見ていない壁は「ない」</text>
+
+  <text x="140" y="196" class="t-s t-dim">1つの壁の状態</text>
+  <text x="380" y="196" text-anchor="middle" class="t-s t-move">上位</text>
+  <text x="460" y="196" text-anchor="middle" class="t-s t-think">下位</text>
+  <text x="140" y="220" class="t-m">見た: 壁あり</text>
+  <text x="380" y="220" text-anchor="middle" class="t-m t-mono">1</text>
+  <text x="460" y="220" text-anchor="middle" class="t-m t-mono">1</text>
+  <text x="140" y="242" class="t-m">見た: 壁なし</text>
+  <text x="380" y="242" text-anchor="middle" class="t-m t-mono">0</text>
+  <text x="460" y="242" text-anchor="middle" class="t-m t-mono">0</text>
+  <text x="140" y="264" class="t-m">まだ見ていない</text>
+  <text x="380" y="264" text-anchor="middle" class="t-m t-mono">1</text>
+  <text x="460" y="264" text-anchor="middle" class="t-m t-mono">0</text>
+  <text x="520" y="242" class="t-s t-dim">見た壁は上下に同じ値を書く．</text>
+  <text x="520" y="264" class="t-s t-dim">「上 1・下 0」だけが未知．</text>
+</svg>
+</div>
+<figcaption><b>図4</b>1区画1バイトの壁の地図．同じ地図から，探索は「まだ見ていない道も通れる」，最短走行は「確かめた道だけ」として経路を計算する．</figcaption>
+</figure>
+
+<ul>
+  <li>下位 4bit は<strong>探索の見方</strong>で，まだ見ていない壁を「ない」とします．まだ見ていない道も通れるものとして経路を計算するので，自然にそこを見に行きます．</li>
+  <li>上位 4bit は<strong>最短走行の見方</strong>で，まだ見ていない壁を「ある」とします．確かめた道だけを通ります．</li>
+  <li>見た壁は上と下の両方に同じ値を書くので，「上が 1・下が 0」の壁だけが未知です．区画の4方向が全部分かっているかは，<code>(上 &gt;&gt; 4) &amp; ~下</code> が 0 かどうかで分かります．</li>
+  <li>隣り合う区画の同じ壁は，いつも両方の区画にそろえて書きます．外周の壁は，センサーが「ない」と読んでも消しません(迷路の外へ出ないため)．</li>
+</ul>
+<p>地図はそのまま flash に残し(2.4)，走りの終わりにはログのイベント <code>MAP_CELLS</code> にも入れます．PC で地図を描けるので，読み違いを後から探せます．</p>
+
+<details class="code"><summary><span class="lbl">コード</span><span>1バイトに2つの見方を持つ壁の地図</span><span class="file">Core/Src/logic/maze/wall_map.c</span></summary><pre><code class="language-c">#define WALL_BIT(d) ((uint8_t)(0x08u &gt;&gt; (d)))   // 北 0x8、東 0x4、南 0x2、西 0x1
+
+void WallMap_Init(WallMap *map) {               // 全部の区画を 0xF0(4方向とも未知)にし、外周を壁ありに
+    ...
+}
+bool WallMap_HasWall(const WallMap *map, MazePos p, Direction d, WallView view) {
+    uint8_t bit = WALL_BIT(d);
+    if (view == WALL_VIEW_KNOWN) bit = (uint8_t)(bit &lt;&lt; 4);
+    return (map-&gt;cell[p.y][p.x] &amp; bit) != 0;
+}
+bool WallMap_IsCellKnown(const WallMap *map, MazePos p) {
+    // 未知の壁は「下位0・上位1」。そうなっているビットが1つもなければ全部既知
+    uint8_t c = map-&gt;cell[p.y][p.x];
+    uint8_t unknown = (uint8_t)((c &gt;&gt; 4) &amp; (uint8_t)~c &amp; 0x0Fu);
+    return unknown == 0;
+}
+void WallMap_Observe(WallMap *map, MazePos p, Direction heading, WallObservation obs) {
+    WallMap_SetWall(map, p, heading, obs.front);
+    WallMap_SetWall(map, p, Dir_Turn(heading, 1), obs.right);
+    WallMap_SetWall(map, p, Dir_Turn(heading, -1), obs.left);
+}</code></pre></details>
+
+<h3 id="s2-2"><span class="num">2.2</span>向き付きの Dijkstra で次の一手を決める</h3>
+<p>探索の判断(<code>SearchPlanner</code>)は，区画に入るたびに見えた壁を受け取り，次の動き(前・右・左・後ろ)を返します．中では Dijkstra で「今いる所からゴールまで，コストが最小になる向き」を求めます．</p>
+<ul>
+  <li><strong>ノード</strong>は「区画 p に向き d で入った状態」です．16 × 16 × 4 = 1,024 個あります．ゴールから逆向きに広げるので，今の向きも含めた最小コストが分かり，曲がる回数の少ない経路を選べます．</li>
+  <li><strong>コスト</strong>は，1区画進むと 1，向きを変えると 90° で 7，180° で 50 を足します．帰りは分かっている区画に入るたびに 3 を足し，まだ見ていない区画を通って帰ります．最短経路の候補を増やすためです．</li>
+  <li>ノードの状態は2バイトに詰めます(コスト 13bit，次の向き 2bit，有効 1bit)．次の状態は「その向きの隣の区画に，その向きで入った状態」と決まるので，ノードの番号を持たず向きだけで足ります．1,024 ノードで 2KB です．</li>
+  <li>同じコストの向きは決まりで選びます(曲がりの小ささ × 4 + 向きの番号)．どのキューで計算しても同じ答えになります．</li>
+</ul>
+<p>はじめは区画の境界での計算に 27〜28ms かかっていました．500mm/s では約 14mm 進む時間で，曲がり始めが遅れていました．そこで次の3つを直し，0〜3ms にしました(2026-10-08)．</p>
+<ol>
+  <li><strong>途中で止める</strong>(<code>Dijkstra_ComputeFrom</code>): 探索で要るのは，今いるノードの次の向きだけです．Dijkstra はコストの小さい順にノードを決めるので，今いるノードを取り出した時点で止めても答えは同じです．</li>
+  <li><strong>バケツのキュー</strong>(Dial の方法): コストが小さな整数なので，コストの値ごとの箱(64 個を輪にして使う)に入れます．並べ直しがなく，取り出しが速くなります．1区画で増えるコストの最大(1 + 3 + 50 = 54)が 63 以下であることを <code>_Static_assert</code> で確かめています．</li>
+  <li><strong>最適化</strong> <code>-O2</code> でコンパイルする．</li>
+</ol>
+<p>Dijkstra の代わりに足立法(歩数マップ)も選べます．ゴールからの歩数が1小さい隣を「前・右・左・後ろ」の順に選ぶ方法で，向きは考えません．</p>
+
+<details class="code"><summary><span class="lbl">コード</span><span>ゴールから逆向きに広げる向き付きの Dijkstra</span><span class="file">Core/Src/logic/maze/dijkstra.c</span></summary><pre><code class="language-c">static void Compute(MazeSolver *s, const WallMap *map, WallView view, const MazeCost *cost,
+                    const MazePos *goals, uint8_t goal_count, uint16_t stop) {
+    ...(全ノードを「行けない」にし、キューを空に)
+    // ゴールの区画は、どの向きで入ってもコスト0
+    for (uint8_t i = 0; i &lt; goal_count; i++)
+        for (int d = 0; d &lt; 4; d++) { s-&gt;node[MazeNode_Index(goals[i], d)].f.cost = 0; Q_PushOrUpdate(...); }
+
+    while (!Q_IsEmpty()) {
+        uint16_t u = Q_Pop();
+        if (u == stop) break;              // ComputeFrom: 今いるノードのコストが決まったら止める
+        MazePos c = MazeNode_Pos(u);
+        Direction d = MazeNode_Dir(u);
+        // uに入ってくるのは、後ろの区画pから向きdで進んできたとき
+        MazePos p;
+        if (!MazePos_Step(c, Dir_Opposite(d), &amp;p)) continue;
+        if (WallMap_HasWall(map, p, d, view)) continue;
+        uint32_t enter = cost-&gt;straight;
+        if (cost-&gt;known_cell &gt; 0 &amp;&amp; WallMap_IsCellKnown(map, c)) enter += cost-&gt;known_cell;
+        // pにどの向きでいても、dへ向きを変えて1区画進めばuになる
+        for (int pd = 0; pd &lt; 4; pd++) {
+            uint32_t c_new = s-&gt;node[u].f.cost + enter + TurnCost(cost, pd, d);
+            uint16_t v = MazeNode_Index(p, pd);
+            if (c_new &lt; s-&gt;node[v].f.cost) { ...(コストと next_dir = d を書いてキューへ) }
+            else if (c_new == ... &amp;&amp; TieRank(cost, pd, d) &lt; TieRank(cost, pd, 今の next_dir)) {
+                s-&gt;node[v].f.next_dir = d;   // 同じコスト: 決まりで選ぶ
+            }
+        }
+    }
+}</code></pre></details>
+
+<h3 id="s2-3"><span class="num">2.3</span>経路を動きの列にし，走る時間を見積もる</h3>
+<p>最短走行では，区画の経路を実際の動きの列(指令の列)に直します(<code>logic/maze/run_path.c</code>)．</p>
+<div class="tbl">
+<table>
+  <thead><tr><th>指令</th><th>区画ごとの曲がり方</th><th>動き</th></tr></thead>
+  <tbody>
+    <tr><td>直進</td><td>0 0 …</td><td>半区画を単位に進む</td></tr>
+    <tr><td>小回り 90°</td><td>R</td><td>境界の真ん中から隣の境界の真ん中へ(探索と同じスラローム)</td></tr>
+    <tr><td>大回り 90°</td><td>0 R 0</td><td>区画の中心から斜め隣の区画の中心へ</td></tr>
+    <tr><td>大回り 180°</td><td>0 R R 0</td><td>区画の中心から隣の列の区画の中心へ(柱を回る U ターン)</td></tr>
+  </tbody>
+</table>
+</div>
+<ul>
+  <li><code>RunPath_FromRoute</code> は，区画ごとの曲がり方の並びから「0 R R 0」と「0 R 0」の形を探して大回りに置き換え，残りを直進と小回りにします．</li>
+  <li>走る時間は，機体の走り方に合わせて数えます．旋回の曲線の部分と前後のオフセットは旋回の速さで，直進は加速度と減速度を分けた台形で数えます．加速度が足りない所があれば，そこの大回りを1段下げて(180° → 90° → 小回り)作り直します．</li>
+  <li>最短走行のログ 25 本と比べると，見積もりは実測の 0〜−1.5% でした(2026-10-10)．残りの差は主に，イベントが 5ms の行に並ぶための遅れです．</li>
+  <li>走る時間で経路を選ぶ Dijkstra(<code>time_dijkstra.c</code>)も logic 層にあります．ただし機体は使わず，PC の maze_sim で比べるためにだけ使っています．機体は，コストの Dijkstra で経路を選んでから指令の列にします．</li>
+</ul>
+
+<details class="code"><summary><span class="lbl">コード</span><span>最短走行の指令</span><span class="file">Core/Inc/logic/maze/run_path.h</span></summary><pre><code class="language-c">typedef enum {
+    RUN_STOP = 0,     // 止まる(経路の終わり)
+    RUN_STRAIGHT,     // halves × 半区画 まっすぐ進む
+    RUN_SMALL90_R, RUN_SMALL90_L,     // 小回り 90°
+    RUN_LARGE90_R, RUN_LARGE90_L,     // 大回り 90°
+    RUN_LARGE180_R, RUN_LARGE180_L,   // 大回り 180°
+    RUN_TYPE_COUNT,
+} RunType;
+
+typedef struct { uint8_t type; uint8_t halves; } RunCommand;   // 2 バイト</code></pre></details>
+
+<h3 id="s2-4"><span class="num">2.4</span>迷路を覚えておく</h3>
+<ul>
+  <li>探索の終わりに，地図(256 バイト)を flash のセクタ 11(<code>0x080E0000</code> から 128KB)に書きます．頭に 16 バイトの見出し(印 <code>YMAP</code>，長さ，各バイトの合計)を付け，書いた後に読み直して比べます．</li>
+  <li>読むときは，印・長さ・合計がそろったときだけ使います．書いている途中で電源が切れても，合計が合わないので「地図なし」として扱われます．</li>
+  <li>プログラムがこのセクタに入らないよう，リンカスクリプトの FLASH を 1024K − 128K = 896K に縮めてあります．</li>
+  <li>セクタを消すのに 1〜2 秒かかり，その間は flash から命令を読めません(割り込みも待たされます)．そのため，制御を止めてモーターも止めた探索の終わりにだけ書きます．</li>
+</ul>
+
+<details class="code"><summary><span class="lbl">コード</span><span>地図を flash に書いて読み直す</span><span class="file">Core/Src/interface/flash.c</span></summary><pre><code class="language-c">bool Flash_WriteUserData(const void *data, uint32_t len) {
+    ...
+    HAL_FLASH_Unlock();
+    __HAL_FLASH_CLEAR_FLAG(...);
+    FLASH_EraseInitTypeDef erase = {
+        .TypeErase = FLASH_TYPEERASE_SECTORS,
+        .Sector = FLASH_USER_SECTOR,     // FLASH_SECTOR_11
+        .NbSectors = 1,
+        .VoltageRange = FLASH_VOLTAGE_RANGE_3, // 2.7〜3.6V(32bit 単位で書く)
+    };
+    bool ok = (HAL_FLASHEx_Erase(&amp;erase, &amp;bad_sector) == HAL_OK)
+           &amp;&amp; ProgramWords(FLASH_USER_ADDR, (const uint8_t *)&amp;h, sizeof(h))
+           &amp;&amp; ProgramWords(FLASH_USER_ADDR + sizeof(h), (const uint8_t *)data, len);
+    HAL_FLASH_Lock();
+    return ok &amp;&amp; memcmp((const void *)(FLASH_USER_ADDR + sizeof(h)), data, len) == 0;   // 読み直して確かめる
+}</code></pre></details>
+</section>
+
+<section class="chapter">
+<h2 id="ch3"><span class="num">3</span>探索 ― 判断と走行を重ねる</h2>
+<div class="axis" aria-hidden="true"><span>考える</span><span class="bar"><span class="span" style="left:12%;width:48%"></span></span><span>動かす</span></div>
+<p class="chapter-lead">探索では，走りながら区画ごとに「壁を読む → 判断する → 次の動きを指令する」をくり返します．判断の間も機体は止まりません．</p>
+
+<h3 id="s3-1"><span class="num">3.1</span>1区画のリズム</h3>
+<p>1区画の中で，メインと割り込みが何をしているかを図5に示します．</p>
+
+<figure class="fig">
+<div class="fig-box wide">
+<svg viewBox="0 0 900 330" role="img" aria-label="探索の1区画のリズム">
+  <defs>
+    <marker id="ah5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="fill-dim"/></marker>
+  </defs>
+  <text x="60" y="84" text-anchor="middle" class="t-s t-dim">境界</text>
+  <text x="600" y="84" text-anchor="middle" class="t-s t-dim">次の境界</text>
+  <text x="310" y="84" text-anchor="middle" class="t-s t-dim">壁の制御を使う(境界から境界まで)</text>
+  <rect x="66" y="96" width="528" height="6" class="wall"/>
+  <rect x="66" y="208" width="528" height="6" class="wall"/>
+  <rect x="54" y="93" width="12" height="12" class="post"/>
+  <rect x="594" y="93" width="12" height="12" class="post"/>
+  <rect x="54" y="205" width="12" height="12" class="post"/>
+  <rect x="594" y="205" width="12" height="12" class="post"/>
+  <path d="M600,108 V202" class="ln-dash"/>
+  <path d="M60,155 H600" class="ln" />
+  <path d="M600,155 H780" class="ln-dash" marker-end="url(#ah5)"/>
+  <path d="M452,143 L476,155 L452,167 Z" class="fill-ink"/>
+  <path d="M564,60 V246" class="ln-think" stroke-dasharray="5 4"/>
+  <text x="558" y="52" text-anchor="end" class="t-s t-think">壁を読む(境界の 12mm 手前)</text>
+  <text x="612" y="142" class="t-s t-dim">スラロームの速さで通る</text>
+  <path d="M574,172 V180 H664 V172" class="ln-move"/>
+  <text x="672" y="184" class="t-s t-move">曲がり始め ±15mm</text>
+
+  <text x="16" y="266" class="t-s t-think">メイン</text>
+  <path d="M60,262 H562" class="ln-think"/>
+  <text x="310" y="252" text-anchor="middle" class="t-s">直進を指令 → 目標の距離を待つ(その間にログを SD へ)</text>
+  <rect x="564" y="255" width="12" height="14" class="fill-think"/>
+  <text x="580" y="252" class="t-s">判断 0〜3ms</text>
+  <path d="M576,262 H664" class="ln-think" stroke-dasharray="5 4"/>
+  <text x="620" y="282" text-anchor="middle" class="t-s t-dim">曲がり始めを待つ</text>
+  <path d="M664,262 H780" class="ln-think"/>
+  <text x="722" y="252" text-anchor="middle" class="t-s">スラローム</text>
+
+  <text x="16" y="304" class="t-s t-move">割り込み</text>
+  <path d="M60,300 H780" class="ln-move" stroke-dasharray="2 3"/>
+  <text x="420" y="322" text-anchor="middle" class="t-s t-dim">1ms ごとに制御(500mm/s なら1区画で約 360 回)</text>
+</svg>
+</div>
+<figcaption><b>図5</b>境界の手前で壁を読み，すぐ判断して，次の動きを指令する．判断の間も割り込みは走り続ける(横は 1mm = 3px の縮尺)．</figcaption>
+</figure>
+
+<ul>
+  <li>次の境界の 12mm 手前(<code>SEARCH_WALL_READ_BEFORE_MM</code>)で壁を読みます．センサーは，これから入る区画の壁を見ています．</li>
+  <li>すぐ判断(<code>SearchPlanner_Step</code>)を呼び，次の動きをもらいます．0〜3ms かかり，その間に 500mm/s なら 1.5mm 以下しか進みません．機体は止まらずに進み続けます．</li>
+  <li>境界は，いつもスラロームの速さで通ります．「曲がる」と決まってから減速していては間に合わないので，壁を読む所までに減速しておきます．区画の中では直進の速さまで加速します．</li>
+  <li>直進なら次の境界へ，曲がるならスラローム(前の壁で曲がり始めを合わせる．7.3)，180° なら真ん中で止まって回ります．</li>
+  <li>区画ごとの記録(位置・向き・壁・指令・判断の時間・壁センサーの値)を，イベント <code>STEP</code> と <code>STEP_INFO</code> としてログに残します．</li>
+</ul>
+<p>壁を 12mm 手前で読むのは，計算の時間をかせぐためと，前の壁で曲がり始めを合わせる範囲(曲がり始め ±15mm)の手前側を使えるようにするためです．境界で読んでいた頃は，読んだ時にはもう範囲の手前側を過ぎていました．読む位置を変えても，56 回の壁の判定は1つも変わりませんでした(2026-10-08)．</p>
+
+<details class="code"><summary><span class="lbl">コード</span><span>次の境界へ向かい，12mm 手前で壁を読む</span><span class="file">Core/Src/app/search_run.c</span></summary><pre><code class="language-c">static bool GoToNextBoundary(DrivePos *dp, uint8_t cells, WallObservation *obs, WallSensorValues *sv) {
+    // 壁の制御は境界から境界までの1区画だけ(真ん中からの半区画加速では使わない)
+    App_SetWallControl(!dp-&gt;at_center);
+    bool from_boundary = !dp-&gt;at_center;
+    float boundary0 = dp-&gt;ref_mm; // 境界から走るなら、今いる境界
+    dp-&gt;ref_mm += dp-&gt;at_center ? HALF_SECTION_MM + SECTION_MM * (float)(cells - 1)
+                                : SECTION_MM * (float)cells;
+    // 壁を読む所(境界の SEARCH_WALL_READ_BEFORE_MM 手前)までに小回りの速さにしておく。
+    StartStraightTo(dp-&gt;ref_mm - SEARCH_WALL_READ_BEFORE_MM, s_search_turn_v);
+    if (from_boundary) {
+        // 境界から境界へ走る間は、壁切れで次の境界の位置を直す
+        EdgeCorr ec;
+        EdgeCorr_Begin(&amp;ec, boundary0);
+        if (!WaitTargetDistanceEdge(&amp;dp-&gt;ref_mm, &amp;ec, SEARCH_WALL_READ_BEFORE_MM, s_search_turn_v)) return false;
+    } else {
+        if (!WaitTargetDistance(dp-&gt;ref_mm - SEARCH_WALL_READ_BEFORE_MM)) return false;
+    }
+    *obs = ReadWalls(sv);
+    dp-&gt;at_center = false;
+    return true;
+}</code></pre></details>
+<details class="code"><summary><span class="lbl">コード</span><span>探索の小回り</span><span class="file">Core/Src/app/search_run.c</span></summary><pre><code class="language-c">static bool SlalomTurn(DrivePos *dp, bool right, WallObservation *obs, WallSensorValues *sv) {
+    App_SetWallControl(false); // 曲がる区画では壁の制御を使わない
+    Ev(LOG_EV_TURN_KIND, 0.0f, right ? 1.0f : 0.0f, s_slalom_pre_mm, s_slalom_post_mm, 0.0f);
+    float start = dp-&gt;ref_mm + s_slalom_pre_mm;
+    if (!WaitSlalomStart(start, obs-&gt;front)) return false; // obs はこの(曲がる)区画の壁
+    App_StartSlalom(right ? -90.0f : 90.0f, s_slalom_omega_dps, s_slalom_alpha_dps2);
+    if (!WaitMotionDone()) return false;
+    // 曲がっている間の道のりも目標の距離に足されているので、曲がり終わった所から後ろのオフセットぶん進む
+    dp-&gt;ref_mm = App_GetTargetDistance() + s_slalom_post_mm;
+    StartTurnStraightTo(dp-&gt;ref_mm);
+    if (!WaitTargetDistance(dp-&gt;ref_mm - SEARCH_WALL_READ_BEFORE_MM)) return false;
+    *obs = ReadWalls(sv);
+    dp-&gt;at_center = false;
+    return true;
+}</code></pre></details>
+<details class="code"><summary><span class="lbl">コード</span><span>探索のくり返し(抜粋)</span><span class="file">Core/Src/app/search_run.c</span></summary><pre><code class="language-c">static bool SearchLoop(const DrivePos *dp_start, WallObservation obs, WallSensorValues sv) {
+    DrivePos dp = *dp_start;
+    while (1) {
+        MazePos pos = s_planner.pos;
+        Direction heading = s_planner.heading;
+        uint32_t t0 = HAL_GetTick();
+        SearchPhase phase_before = s_planner.phase;
+        Action act = SearchPlanner_Step(&amp;s_planner, obs);           // 今の区画の壁を渡して、次の指令をもらう
+        Record(pos, heading, obs, sv, act, HAL_GetTick() - t0);     // STEP / STEP_INFO イベント
+        if (s_planner.phase != phase_before) Ev(LOG_EV_PHASE, ...);
+        ...(SEARCH_SPIN なら、初めての区画の真ん中で回る)
+        bool ok = true;
+        switch ((ActionType)act.type) {
+            case ACTION_FORWARD: {
+                bool used = false;
+                ok = TryKnownRun(&amp;dp, pos, heading, &amp;obs, &amp;sv, &amp;used);   // 先の壁が分かっていればまとめて走る
+                if (ok &amp;&amp; !used) ok = GoToNextBoundary(&amp;dp, act.cells, &amp;obs, &amp;sv);
+                break;
+            }
+            case ACTION_TURN_RIGHT:
+            case ACTION_TURN_LEFT:
+                if (s_search_slalom &amp;&amp; !dp.at_center) {
+                    ok = SlalomTurn(&amp;dp, act.type == ACTION_TURN_RIGHT, &amp;obs, &amp;sv);   // 止まらずに曲がる
+                } else {
+                    ok = StopAtCenter(&amp;dp) &amp;&amp; Pivot(...) &amp;&amp; GoToNextBoundary(&amp;dp, 1, &amp;obs, &amp;sv);
+                }
+                break;
+            case ACTION_TURN_BACK:
+                ok = StopAtCenter(&amp;dp) &amp;&amp; TurnBack(&amp;dp, pos, heading) &amp;&amp; GoToNextBoundary(&amp;dp, 1, &amp;obs, &amp;sv);
+                break;
+            case ACTION_STOP:
+            default:
+                // ゴール・スタートに着いた(または行けない): 真ん中で止まって 180°
+                ok = StopAtCenter(&amp;dp);
+                ...(FAILED なら終わり．片道ならゴールで終わり)
+                ok = TurnBackAtGoal(&amp;dp, s_planner.pos, s_planner.heading);
+                ...(LED を全部点けて 1 秒待つ．DONE なら終わり)
+                // ゴールに着いた: 向きを変えたことをプランナーに伝え、帰りを始める
+                s_planner.heading = Dir_Opposite(s_planner.heading);
+                obs = WallsFromMap(s_planner.pos, s_planner.heading);
+                sv = (WallSensorValues){ 0, 0, 0, 0 };
+                break;
+        }
+        if (!ok) { ...(TIMEOUT のイベント，止めて false) }
+    }
+}</code></pre></details>
+
+<h3 id="s3-2"><span class="num">3.2</span>分かっている区間はまとめて走る</h3>
+<p>「まっすぐ進む」と決まった直後に，その先の区画の壁が全部分かっていれば，1区画ずつ壁を読む必要はありません．</p>
+<ul>
+  <li>プランナーの経路(Dijkstra の次の向き)をたどって，壁が全部分かっている区画が続く間の進み方を先読みします(<code>SearchPlanner_KnownRun</code>)．</li>
+  <li>それを最短走行と同じ指令の列にして(<code>RunPath_FromKnownRun</code>)，探索の直進の速さでまとめて走ります(<code>TryKnownRun</code>)．</li>
+  <li>終わりは，まだ分かっていない区画か目的地の入口の境界です．そこで壁を読み，探索に戻ります．まとめて走った分はプランナーを呼ばないので，プランナーの位置と向きをここで進めます．</li>
+</ul>
+<p>先読みと指令の列は logic 層にあるので，PC の maze_sim が探索の時間を見積もるときも同じものを使います．</p>
+
+<details class="code"><summary><span class="lbl">コード</span><span>分かっている区間をまとめて走る</span><span class="file">Core/Src/app/search_run.c</span></summary><pre><code class="language-c">static bool TryKnownRun(DrivePos *dp, MazePos c0, Direction h0, WallObservation *obs, WallSensorValues *sv, bool *used) {
+    *used = false;
+    if (!SEARCH_KNOWN_FAST_ENABLE || dp-&gt;at_center || s_spin_cells) return true;
+    static Direction moves[MAZE_CELL_COUNT];
+    uint16_t m = SearchPlanner_KnownRun(&amp;s_planner, SEARCH_KNOWN_MIN_MOVES, moves);   // logic の先読み
+    if (m == 0u) return true;
+    bool use_large = SEARCH_KNOWN_LARGE &amp;&amp; ...;
+    if (!RunPath_FromKnownRun(moves, m, &amp;s_known_prof, use_large, &amp;s_known_list)) return true;
+    ...(終わりの区画 E を求める)
+    *used = true;
+    Ev(LOG_EV_KNOWN_RUN, (float)(m + 1u), (float)s_known_list.count, use_large ? 1.0f : 0.0f, (float)e.x, (float)e.y);
+    float ref = dp-&gt;ref_mm - HALF_SECTION_MM; // 1つ手前の区画 P の真ん中
+    ...
+    if (!RunList_Drive(&amp;s_known_list, start_track, &amp;ref, s_search_turn_v, SEARCH_WALL_READ_BEFORE_MM)) return false;
+    dp-&gt;ref_mm = ref; // E の入口の境界
+    dp-&gt;at_center = false;
+    s_planner.pos = e;                // プランナーの位置を、まとめて走った先へ進める
+    s_planner.heading = moves[m];
+    *obs = ReadWalls(sv);
+    return true;
+}</code></pre></details>
+
+<h3 id="s3-3"><span class="num">3.3</span>最短経路が決まるまで調べる(全面探索)</h3>
+<p>ゴールに着いて戻るだけでは，最短経路が見つかっていないことがあります．全面探索(<code>SearchPlanner_StartFull</code>)は，最短経路になりうる所だけを回り，最短経路が決まったらスタートへ戻ります．</p>
+<ol>
+  <li>まだ見ていない壁を「ない」とみなした地図で，スタートからゴールまでの最短経路を求めます．このコストは，本当の最短のコストより大きくなりません(下限)．</li>
+  <li>その経路が横切る壁のうち，まだ分かっていない壁の両側の区画を行き先にして，一番近いものへ向かいます．</li>
+  <li>経路が横切る壁が全部分かったら，その経路は本当に通れて，コストは下限と同じです．つまり本当の最短経路です．そこで探索をやめ，ゴールで止まらずにスタートへ戻ります．</li>
+</ol>
+<p>見つかる壁は「ない」から「ある」に変わるだけなので，経路を計算し直すのは，経路が横切る壁が「ある」と分かったときだけで足ります．同じコストの別の経路は見に行きません(最短走行が速くならないため)．</p>
+<p>実機で初めて最後まで動いたのは 2026-10-10 です(探索 800 / 700mm/s)．17.7 秒で最短経路が決まり，分かっている区間 23 区画をまとめて走って 25.0 秒でスタートに戻り，地図を flash に残しました．区画ごとの計算は最大 6ms(平均 2.2ms)でした．</p>
+
+<details class="code"><summary><span class="lbl">コード</span><span>区画ごとの判断(全面探索を含む)</span><span class="file">Core/Inc/logic/maze/search_planner.h，Core/Src/logic/maze/search_planner.c</span></summary><pre><code class="language-c">typedef struct {
+    WallMap *map;      // 書き込む地図(呼び出し側が持つ)
+    SearchAlgo algo;   // SEARCH_ALGO_DIJKSTRA / SEARCH_ALGO_ADACHI
+    SearchPhase phase; // TO_GOAL / TO_START / DONE / FAILED / FULL
+    MazePos start;
+    Direction start_heading;
+    MazePos goals[MAZE_GOAL_MAX];
+    uint8_t goal_count;
+    MazePos pos;       // 今いる区画
+    Direction heading; // 今の向き
+    MazeCost cost_to_goal;  // 既定: MazeCost_Default()
+    MazeCost cost_to_start; // 既定: + known_cell = MAZE_COST_KNOWN_CELL_RETURN
+    // 全面探索の最短経路の候補と行き先
+    uint8_t full_route[MAZE_CELL_COUNT];
+    uint16_t full_route_len;
+    bool full_route_valid;
+    MazePos full_targets[SEARCH_FULL_TARGET_MAX];
+    uint8_t full_target_count;
+    // 経路計算の結果(使うのは algo で選んだ方だけなので重ねる。2KB)
+    union { MazeSolver solver; StepMap step; } work;
+} SearchPlanner;
+
+Action SearchPlanner_Step(SearchPlanner *sp, WallObservation obs) {
+    if (sp-&gt;phase == SEARCH_PHASE_DONE || sp-&gt;phase == SEARCH_PHASE_FAILED) return kStop;
+
+    WallMap_Observe(sp-&gt;map, sp-&gt;pos, sp-&gt;heading, obs);
+
+    if (sp-&gt;phase == SEARCH_PHASE_FULL) {      // 全面探索: 行き先がなくなったら、止まらずにスタートへ
+        if (!FullUpdateTargets(sp)) { sp-&gt;phase = SEARCH_PHASE_FAILED; return kStop; }
+        if (sp-&gt;full_target_count == 0) sp-&gt;phase = SEARCH_PHASE_TO_START;
+    }
+    if (sp-&gt;phase == SEARCH_PHASE_TO_GOAL &amp;&amp; MazePos_InList(sp-&gt;pos, sp-&gt;goals, sp-&gt;goal_count)) {
+        sp-&gt;phase = SEARCH_PHASE_TO_START;     // ゴールに着いた(次の呼び出しから戻り始める)
+        return kStop;
+    }
+    if (sp-&gt;phase == SEARCH_PHASE_TO_START &amp;&amp; MazePos_Equal(sp-&gt;pos, sp-&gt;start)) {
+        sp-&gt;phase = SEARCH_PHASE_DONE;
+        return kStop;
+    }
+
+    Direction next;
+    bool ok;
+    if (sp-&gt;phase == SEARCH_PHASE_TO_GOAL)   ok = NextDir(sp, sp-&gt;goals, sp-&gt;goal_count, &amp;sp-&gt;cost_to_goal, &amp;next);
+    else if (sp-&gt;phase == SEARCH_PHASE_FULL) ok = NextDir(sp, sp-&gt;full_targets, sp-&gt;full_target_count, &amp;sp-&gt;cost_to_goal, &amp;next);
+    else                                     ok = NextDir(sp, &amp;sp-&gt;start, 1, &amp;sp-&gt;cost_to_start, &amp;next);
+    if (!ok) { sp-&gt;phase = SEARCH_PHASE_FAILED; return kStop; }
+
+    Action a = Action_Move((int)next - (int)sp-&gt;heading);
+    sp-&gt;heading = next;
+    MazePos_Step(sp-&gt;pos, next, &amp;sp-&gt;pos);   // 未知の壁は「ない」とみなした地図で選んだ向きなので、必ず進める
+    return a;
+}</code></pre></details>
+
+<h3 id="s3-4"><span class="num">3.4</span>スタート・ゴール・行き止まり</h3>
+<ul>
+  <li><strong>スタート</strong>: 右 90° → 尻当て → 左 90° → 尻当て，で区画の真ん中・北向きにそろえます．スタート区画の壁はセンサーで読まず，「左右に壁あり・前は開いている」と決まりで入れます．斜め前のセンサーは，区画の真ん中では隣の区画の入口を見ているためです．</li>
+  <li><strong>行き止まり</strong>(180°): 前と横に壁があれば，90° と尻当てを2回，なければその場で 180° 回ります．尻当てのたびに向きと位置の基準を取り直します(7.4)．</li>
+  <li><strong>ゴール</strong>: 真ん中で止まり，壁が1つでもあれば尻当てでそろえてから回り，1 秒止まって帰りを始めます．プランナーの向きを逆にし，今いる区画の壁は地図から作って渡します(センサーで見ていない向きの壁を壊さないため)．</li>
+</ul>
+
+<h3 id="s3-5"><span class="num">3.5</span>読み違いへの備え(今の課題)</h3>
+<p>yuho は，読んだ壁をそのまま地図に書きます．分かっている壁と違って読んでも，読み直しはしません．</p>
+<ul>
+  <li>2026-10-11 に，探索で一度「ない」と読み違えた壁を最短走行の経路が通り，前の壁に当たって止まったことがありました．その壁はそれまで4回「ある」と読んでいて，曲がった直後で右の壁に寄っていた1回だけ，左のセンサーが 160 としきい値の 180 に届きませんでした．</li>
+  <li>前の壁のしきい値(FL + FR)は，探索と帰り道で境界の手前に読んだ 1,863 回の値の分布から決めました．本当は壁があるのに 160〜219 に弱く見えた回があったので，220 から 150(140〜159 に1回もなかった所の真ん中)に下げました．</li>
+</ul>
+<p>地図とセンサーが食い違ったときに止まって読み直す仕組みは，まだ入っていません．</p>
+</section>
+
+<section class="chapter">
+<h2 id="ch4"><span class="num">4</span>最短走行 ― 走る前に決める</h2>
+<div class="axis" aria-hidden="true"><span>考える</span><span class="bar"><span class="span" style="left:18%;width:50%"></span></span><span>動かす</span></div>
+<p class="chapter-lead">最短走行では，走る前に経路と指令の列をすべて作り，走っている間は指令を順に流すだけにします(図7)．</p>
+
+<figure class="fig">
+<div class="fig-box wide">
+<svg viewBox="0 0 900 200" role="img" aria-label="最短走行の流れ">
+  <defs>
+    <marker id="ah7" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="fill-dim"/></marker>
+  </defs>
+  <path d="M12,38 V30 H736 V38" class="ln-think"/>
+  <text x="374" y="22" text-anchor="middle" class="t-s t-think">走る前(メイン)</text>
+  <path d="M752,38 V30 H884 V38" class="ln-move"/>
+  <text x="818" y="22" text-anchor="middle" class="t-s t-move">走る間</text>
+
+  <rect x="12" y="50" width="132" height="58" rx="9" class="box-move"/>
+  <text x="78" y="75" text-anchor="middle" class="t-m">flash の地図</text>
+  <text x="78" y="95" text-anchor="middle" class="t-s t-dim">なければ止まる</text>
+  <rect x="160" y="50" width="132" height="58" rx="9" class="box-think"/>
+  <text x="226" y="75" text-anchor="middle" class="t-m">Dijkstra</text>
+  <text x="226" y="95" text-anchor="middle" class="t-s t-dim">確かめた壁だけ</text>
+  <rect x="308" y="50" width="132" height="58" rx="9" class="box-think"/>
+  <text x="374" y="75" text-anchor="middle" class="t-m">区画の経路</text>
+  <text x="374" y="95" text-anchor="middle" class="t-s t-dim">コストで最短</text>
+  <rect x="456" y="50" width="132" height="58" rx="9" class="box-think"/>
+  <text x="522" y="75" text-anchor="middle" class="t-m">指令の列</text>
+  <text x="522" y="95" text-anchor="middle" class="t-s t-dim">小回り・大回り</text>
+  <rect x="604" y="50" width="132" height="58" rx="9" class="box-think"/>
+  <text x="670" y="75" text-anchor="middle" class="t-m">時間を見積もる</text>
+  <text x="670" y="95" text-anchor="middle" class="t-s t-dim">足りなければ下げる</text>
+  <rect x="752" y="50" width="132" height="58" rx="9" class="box-app"/>
+  <text x="818" y="75" text-anchor="middle" class="t-m">走る</text>
+  <text x="818" y="95" text-anchor="middle" class="t-s t-dim">指令を順に流す</text>
+  <path d="M144,79 H158" class="ln" marker-end="url(#ah7)"/>
+  <path d="M292,79 H306" class="ln" marker-end="url(#ah7)"/>
+  <path d="M440,79 H454" class="ln" marker-end="url(#ah7)"/>
+  <path d="M588,79 H602" class="ln" marker-end="url(#ah7)"/>
+  <path d="M736,79 H750" class="ln" marker-end="url(#ah7)"/>
+
+  <rect x="380" y="140" width="320" height="50" rx="9" class="box-plain"/>
+  <text x="540" y="161" text-anchor="middle" class="t-m">選んだ速さ → 旋回の形と時間の数え方</text>
+  <text x="540" y="180" text-anchor="middle" class="t-s t-dim t-mono">RunProfile_ForSpeeds</text>
+  <path d="M500,140 V110" class="ln" marker-end="url(#ah7)"/>
+  <path d="M660,140 V110" class="ln" marker-end="url(#ah7)"/>
+</svg>
+</div>
+<figcaption><b>図7</b>flash の地図から経路と指令の列を作り，時間を見積もって確かめてから流す．</figcaption>
+</figure>
+
+<h3 id="s4-1"><span class="num">4.1</span>地図から指令の列へ</h3>
+<p>走り出す前に，メイン(<code>PrepareFastRoute</code>)が次を順に行います．</p>
+<ol>
+  <li>flash から地図を読みます．なければ，LED を全部点滅させて止まります．</li>
+  <li>確かめた壁だけの見方(未知 = 壁あり)で Dijkstra を計算し，区画の経路を作ります．経路はコストで選びます．</li>
+  <li>走る前に選んだ速さから，旋回3種の形(速さ・角速度・角加速度・前後のオフセット)と時間の数え方を作ります(<code>RunProfile_ForSpeeds</code>)．小回りは探索と同じモデルを，選んだ速さに合わせて計算します(5.3)．</li>
+  <li>経路を，小回りだけの指令の列と，大回りありの指令の列にします(2.3)．経路のコストと見積もりの時間は，ログのイベント <code>ROUTE</code> に残します．</li>
+</ol>
+
+<h3 id="s4-2"><span class="num">4.2</span>速さを選ぶ</h3>
+<ul>
+  <li>直進の最高速度(600〜1,500mm/s)，加速度(選んだ速さに合う値から始まる)，小回りの速さ(300〜700mm/s)，走り方(SMALL・LARGE・PIVOT)を選びます．減速度は，加速度と 5,000mm/s² の小さい方にします．減速はタイヤが滑りやすいためです．</li>
+  <li>速度帯の組(<code>FAST_BANDS</code>)を遅い順に続けて走るモードや，1回の手かざしで探索から最短走行・帰り道までを続ける自立賞のモード(AUTO)もあります．</li>
+</ul>
+<p>大会の日(2026-10-11)の午後に取ったログでは，SMALL・1,500mm/s・加速度 8,000・小回り 700mm/s の4本が，最初の指令からゴールで止まるまで 12.46〜12.53 秒で走り切りました．同じ地図を午前に AUTO(1,200mm/s・加速度 2,000・小回り 600)で走った 15.78 秒より，約 3.3 秒速い走りです．</p>
+
+<h3 id="s4-3"><span class="num">4.3</span>走っている間</h3>
+<p>走っている間は，指令の列を前から順に流します(<code>RunList_Drive</code>)．</p>
+<ul>
+  <li>直進は最高速度まで加速し，次の旋回の速さまで減速して旋回に入ります．</li>
+  <li>旋回は「前のオフセット → スラローム → 後ろのオフセット」を，どれも旋回の速さで走ります．</li>
+  <li>壁の制御は，区画の境界から境界の間だけで使います．直進の途中で壁切れを見つけたら，終わりの位置を直します(7.2)．</li>
+  <li>指令の列をたどりながら，今どの区画にいてどちらを向いているかを数え(<code>RunTrack</code>)，小回りの前に「曲がる区画の奥に壁があるか」を地図から引きます．前の壁で曲がり始めを合わせるためですが，最短走行では今は切ってあります．2026-10-10 の夕方から前のセンサー(FR)の見え方が約2倍に変わり，閾値が合わなくなったためです．</li>
+</ul>
+
+<details class="code"><summary><span class="lbl">コード</span><span>最短走行の指令の列を流す(抜粋)</span><span class="file">Core/Src/app/search_run.c</span></summary><pre><code class="language-c">static bool RunList_Drive(const RunList *list, RunTrack start_track, float *ref_mm, float v_final, float end_before) {
+    RunTrack tr = start_track;
+    tr.at_center = true; // スタートは区画の中心
+    for (uint16_t i = 0; i &lt; list-&gt;count; i++) {
+        RunType type = (RunType)list-&gt;items[i].type;
+        Ev(LOG_EV_RUN_CMD, (float)i, (float)type, (float)list-&gt;items[i].halves, 0.0f, 0.0f);
+        if (type == RUN_STOP) break;
+
+        if (type == RUN_STRAIGHT) {
+            float start = *ref_mm;
+            float end = start + HALF_SECTION_MM * (float)list-&gt;items[i].halves;
+            ...(次が旋回ならその速さで、最後なら v_final(0 なら止まる)で end に着く。FastStraightTo)
+            continue;
+        }
+
+        // 旋回: 前のオフセット → 曲がる → 後ろのオフセット(どれも旋回の速さで)
+        const FastTurn *t = &amp;s_fast_turn[type];
+        int q = RunType_QuarterTurns(type); // 時計回りが正
+        ...(TURN_KIND のイベント)
+        App_SetWallControl(false);
+        bool front = FAST_FRONT_ENABLE &amp;&amp; !RunType_IsLarge(type) &amp;&amp; RunTrack_FrontWall(&amp;tr);
+        float start = *ref_mm + t-&gt;pre_mm;
+        if (!WaitSlalomStartV(start, front, t-&gt;v_mm_s, s_fast_accel, s_fast_front_ref_sum)) return false;
+        App_StartSlalom(-90.0f * (float)q, t-&gt;omega_dps, t-&gt;alpha_dps2);
+        if (!WaitMotionDone()) return false;
+        *ref_mm = App_GetTargetDistance() + t-&gt;post_mm;
+        RunTrack_Turn(&amp;tr, type);
+        ...(後ろのオフセットを旋回の速さで進む)
+    }
+    return true;
+}</code></pre></details>
+
+<h3 id="s4-4"><span class="num">4.4</span>ゴールの後</h3>
+<p>最短走行の後は，ゴールから自分でスタートへ戻ります(<code>ReturnToStart</code>)．探索の帰りと同じ計算で，走りながら見た壁も地図に書き足します(flash には残しません)．AUTO の最後の1本では，帰り道の代わりにゴールから全面探索をしてスタートへ戻り，地図を flash に残します．</p>
+<p>どの走りも1本ごとに別のログのファイルになります．AUTO なら，探索・最短走行・帰り道で 9 ファイルです．</p>
+</section>
+
+<section class="chapter">
+<h2 id="ch5"><span class="num">5</span>動きを指令にする</h2>
+<div class="axis" aria-hidden="true"><span>考える</span><span class="bar"><span class="span" style="left:42%;width:28%"></span></span><span>動かす</span></div>
+<p class="chapter-lead">考える側(探索・最短走行)と動かす側(制御)の共通語が「動きの指令」です．指令は台形の目標になり，割り込みが 1ms ごとに1歩ずつ進めます．</p>
+
+<h3 id="s5-1"><span class="num">5.1</span>動きの指令</h3>
+<div class="tbl">
+<table>
+  <thead><tr><th>指令</th><th>メインが渡すもの</th><th>台形が作る値</th><th>そのまま保つ値</th><th>終わった後</th></tr></thead>
+  <tbody>
+    <tr><td>直進<br><code>App_StartStraight</code></td><td>距離・最高速度・終わりの速さ・加速度(減速度)</td><td>並進の速さと加速度</td><td>(回転は 0)</td><td>並進の速さは終わりの速さのまま</td></tr>
+    <tr><td>超信地旋回<br><code>App_StartPivot</code></td><td>角度・角速度・角加速度</td><td>角速度と角加速度</td><td>(並進は 0)</td><td>角速度 0</td></tr>
+    <tr><td>スラローム<br><code>App_StartSlalom</code></td><td>角度・角速度・角加速度</td><td>角速度と角加速度</td><td>並進の速さ(指令の前の値)</td><td>角速度 0．並進はそのまま</td></tr>
+  </tbody>
+</table>
+</div>
+<ul>
+  <li>直進は，今の目標の速さから始まります(同じ向きに動いているとき)．直進が終わっても速さは「終わりの速さ」のまま残るので，止まらずに次の直進やスラロームへつなげます．</li>
+  <li>割り込みは次の tick の始めに指令を取り込み(<code>UpdateProfile</code>)，台形を始めます．動きが終わると「終わった」の印を立て，メインはそれを待ちます．</li>
+</ul>
+
+<details class="code"><summary><span class="lbl">コード</span><span>割り込みが指令を取り込み，台形を1歩進める</span><span class="file">Core/Src/app/control_loop.c</span></summary><pre><code class="language-c">static void UpdateProfile(void) {
+    if (s_start_pending) {
+        s_profile_type = s_pending.type;
+        s_profile_sign = s_pending.sign;
+        float v_start = 0.0f;
+        if (s_profile_type == MOTION_STRAIGHT) {
+            // 走りながら次の直進へつなげられるように(同じ向きに動いているときだけ今の速さから)
+            v_start = s_profile_sign * s_target_mm_s;
+            if (v_start &lt; 0.0f) v_start = 0.0f;
+            s_target_omega_dps = 0.0f;
+            s_target_alpha_dps2 = 0.0f;
+        } else if (s_profile_type == MOTION_PIVOT) {
+            s_target_mm_s = 0.0f;        // 超信地旋回はその場で回る
+            s_target_acc = 0.0f;
+        } else {
+            s_target_acc = 0.0f;         // スラロームは今の並進の速さのまま曲がる
+        }
+        VelocityProfile_StartAD(&amp;s_profile, s_pending.distance, v_start,
+                                s_pending.v_max, s_pending.v_end, s_pending.accel, s_pending.decel);
+        s_profile_active = true;
+        s_start_pending = false;
+    }
+    if (!s_profile_active || !s_enabled) return;   // 制御が無効の間は進めない
+
+    VelocityProfile_Step(&amp;s_profile, CONTROL_DT_S);
+    if (s_profile_type == MOTION_STRAIGHT) {
+        s_target_mm_s = s_profile_sign * s_profile.v;
+        s_target_acc = s_profile_sign * s_profile.a;
+    } else {
+        s_target_omega_dps = s_profile_sign * s_profile.v;
+        s_target_alpha_dps2 = s_profile_sign * s_profile.a;
+    }
+    if (s_profile.done) {
+        s_profile_active = false;
+        s_target_acc = 0.0f;
+        s_target_alpha_dps2 = 0.0f;
+        if (s_profile_type != MOTION_STRAIGHT) s_target_omega_dps = 0.0f;
+        s_motion_done = true;
+        Logger_Event(LOG_EV_MOTION_DONE, (float)s_profile_type, 0.0f, 0.0f, 0.0f, 0.0f);
+    }
+}</code></pre></details>
+
+<h3 id="s5-2"><span class="num">5.2</span>台形</h3>
+<p>直進・超信地旋回・スラロームの角速度は，すべて同じ台形のコード(<code>VelocityProfile</code>)で作ります．超信地旋回とスラロームでは「距離 = 角度，速さ = 角速度」として使います．</p>
+<ul>
+  <li><strong>減速に入る時刻</strong>: 1 tick 先の位置が，今の速さから終わりの速さまで減速するのに要る距離に入ったら減速を始めます．距離が短ければ自然に三角形になります．</li>
+  <li><strong>減速度を毎 tick 計算し直す</strong>: 「残りの距離 d で v から v_end にする」減速度 a = (v² − v_end²) / 2d を毎回計算します．減速度を固定にすると，1ms の刻みの誤差で，終点に速さが残ったまま着いたり，手前で止まったりします．上限は指定の 1.5 倍です．</li>
+  <li><strong>加速度も目標として出す</strong>: FF に使います(6.3)．上限で切った後の「実際にかけた値」にしてあります．</li>
+</ul>
+<p>例(計算): 1,080mm を 300mm/s・2,000mm/s² で走ると 3.750 秒で，止まる位置は 1,080.000mm です．</p>
+
+<details class="code"><summary><span class="lbl">コード</span><span>台形を1歩進める</span><span class="file">Core/Src/logic/control/velocity_profile.c</span></summary><pre><code class="language-c">void VelocityProfile_Step(VelocityProfile *p, float dt) {
+    if (p-&gt;done) { p-&gt;v = p-&gt;v_end; p-&gt;a = 0.0f; return; }
+
+    float remaining = p-&gt;distance_mm - p-&gt;pos_mm;
+
+    // 減速開始の判定: 今の速度からv_endまで減速するのに要る距離に、1tick先の位置が入ったら減速に入る
+    if (!p-&gt;decelerating) {
+        float decel_dist = 0.0f;
+        if (p-&gt;v &gt; p-&gt;v_end) decel_dist = (p-&gt;v * p-&gt;v - p-&gt;v_end * p-&gt;v_end) / (2.0f * p-&gt;decel);
+        if (remaining - p-&gt;v * dt &lt;= decel_dist) p-&gt;decelerating = true;
+    }
+
+    float a_cmd;
+    if (p-&gt;decelerating) {
+        // 残りの距離でちょうどv_endになる減速度を毎tick計算し直す
+        if (remaining &gt; 1e-6f &amp;&amp; p-&gt;v &gt; p-&gt;v_end) {
+            a_cmd = -(p-&gt;v * p-&gt;v - p-&gt;v_end * p-&gt;v_end) / (2.0f * remaining);
+            if (a_cmd &lt; -PROFILE_DECEL_MARGIN * p-&gt;decel) a_cmd = -PROFILE_DECEL_MARGIN * p-&gt;decel;  // 1.5 倍まで
+        } else {
+            a_cmd = 0.0f;
+        }
+    } else if (p-&gt;v &lt; p-&gt;v_max) {
+        a_cmd = p-&gt;accel;  // 加速
+    } else if (p-&gt;v &gt; p-&gt;v_max) {
+        a_cmd = -p-&gt;decel; // 上限より速く始めた(走りながら遅い指令に切り替えた)
+    } else {
+        a_cmd = 0.0f;      // 等速
+    }
+
+    float v_next = p-&gt;v + a_cmd * dt;
+    ...(上限・下限・0 で止める)
+    p-&gt;pos_mm += 0.5f * (p-&gt;v + v_next) * dt;   // 台形の面積で進める
+    p-&gt;a = (v_next - p-&gt;v) / dt;                // クランプ後に実際にかけた加速度
+    p-&gt;v = v_next;
+
+    bool reached = p-&gt;pos_mm &gt;= p-&gt;distance_mm - 1e-3f;
+    bool slowed = p-&gt;decelerating &amp;&amp; p-&gt;v &lt;= p-&gt;v_end &amp;&amp; (p-&gt;v_end &gt; 0.0f || p-&gt;v &lt;= 0.0f);
+    if (reached || slowed) { p-&gt;done = true; p-&gt;v = p-&gt;v_end; p-&gt;a = 0.0f; }
+}</code></pre></details>
+
+<h3 id="s5-3"><span class="num">5.3</span>スラロームの形と滑り</h3>
+<p>スラロームは，並進の速さを保ったまま，角速度だけを台形で動かして曲がります．小回りは「入口の境界の真ん中」から「隣の境界の真ん中」へ曲がります(図8)．</p>
+
+<figure class="fig">
+<div class="fig-box wide">
+<svg viewBox="0 0 880 470" role="img" aria-label="小回りの形と角速度の台形">
+  <rect x="60" y="50" width="360" height="360" class="fill-bg"/>
+  <rect x="72" y="38" width="336" height="24" class="wall"/>
+  <rect x="408" y="62" width="24" height="336" class="wall"/>
+  <rect x="48" y="38" width="24" height="24" class="post"/>
+  <rect x="408" y="38" width="24" height="24" class="post"/>
+  <rect x="48" y="398" width="24" height="24" class="post"/>
+  <rect x="408" y="398" width="24" height="24" class="post"/>
+  <path d="M240,410 L240,385.4" class="ln-think" stroke-width="4"/>
+  <path d="M240,385.4 L240.0,384.4 L240.0,376.4 L239.9,368.4 L239.6,360.4 L239.1,352.5 L238.3,344.5 L237.1,336.6 L235.5,328.8 L233.4,321.0 L230.8,313.5 L227.7,306.1 L224.2,298.9 L220.3,291.9 L215.9,285.2 L211.1,278.8 L205.9,272.8 L200.3,267.0 L194.4,261.6 L188.2,256.6 L181.7,252.0 L174.8,247.8 L167.8,244.1 L160.5,240.8 L153.0,237.9 L145.4,235.6 L137.6,233.7 L129.7,232.3 L121.8,231.3 L113.8,230.6 L105.8,230.3 L97.8,230.1 L89.8,230.0 L82.8,230.0" class="ln-move" stroke-width="3"/>
+  <path d="M82.8,230 L60,230" class="ln-think" stroke-width="4"/>
+  <circle cx="240" cy="410" r="5" class="fill-ink"/>
+  <circle cx="60" cy="230" r="5" class="fill-ink"/>
+  <text x="80" y="92" class="t-s">500mm/s・最高 450°/s・角加速度 8,000°/s²</text>
+  <text x="80" y="112" class="t-s t-dim">滑りの分を直すと，前 6.28mm・後ろ 23.81mm</text>
+  <text x="250" y="398" class="t-s t-think">前のオフセット 12.28mm</text>
+  <text x="250" y="296" class="t-s t-move">曲がる: 道のり 128.1mm</text>
+  <text x="250" y="314" class="t-s t-move">0.256 秒</text>
+  <text x="66" y="194" class="t-s">出口: 境界の真ん中</text>
+  <text x="66" y="214" class="t-s t-think">後ろのオフセット 11.41mm</text>
+  <text x="250" y="444" class="t-s">入口: 境界の真ん中</text>
+
+  <text x="500" y="70" class="t-m">角速度の台形(500mm/s のとき)</text>
+  <path d="M520,310 L586.8,130 L754.4,130 L820,310 Z" class="box-move"/>
+  <path d="M520,118 V310 H836" class="ln"/>
+  <text x="514" y="134" text-anchor="end" class="t-s t-mono">450°/s</text>
+  <text x="514" y="314" text-anchor="end" class="t-s t-mono">0</text>
+  <path d="M586.8,310 V316 M754.4,310 V316 M820,310 V316" class="ln"/>
+  <text x="520" y="330" text-anchor="middle" class="t-s t-mono">0</text>
+  <text x="586.8" y="330" text-anchor="middle" class="t-s t-mono">0.057</text>
+  <text x="754.4" y="330" text-anchor="middle" class="t-s t-mono">0.200</text>
+  <text x="820" y="330" text-anchor="middle" class="t-s t-mono">0.256 秒</text>
+  <text x="553" y="352" text-anchor="middle" class="t-s">角加速</text>
+  <text x="670" y="352" text-anchor="middle" class="t-s">一定</text>
+  <text x="787" y="352" text-anchor="middle" class="t-s">角減速</text>
+  <text x="500" y="398" class="t-s t-dim">速さを k 倍にするときは，</text>
+  <text x="500" y="418" class="t-s t-dim">角速度を k 倍，角加速度を k² 倍にする．</text>
+  <text x="500" y="438" class="t-s t-dim">形が同じなので，曲がる道のりは約 128mm のまま．</text>
+</svg>
+</div>
+<figcaption><b>図8</b>小回りの形(1mm = 2px)．軌跡は機体と同じく 1ms ずつ足し込んで計算したもの．滑りのない形で描き，実際の前後のオフセットは滑りのモデルで直す．</figcaption>
+</figure>
+
+<ul>
+  <li>形は式ではなく，割り込みと同じく 1ms ずつ足し込んで求めます(<code>Slalom_ComputeShape</code>)．同じ計算なので，離散化の誤差まで機体の動きと一致します．</li>
+  <li>曲がる間に前へ 77.72mm，横へ 78.59mm 進むので，前のオフセットは 90 − 77.72 = 12.28mm，後ろのオフセットは 90 − 78.59 = 11.41mm です(500mm/s・450°/s・8,000°/s²．計算)．</li>
+  <li>速さを変えても形を保つため，角速度を速さに比例，角加速度を速さの2乗に比例させます(<code>Slalom_ScaleToSpeed</code>)．曲がる道のりはどの速さでも約 128mm です．</li>
+  <li>実際の機体は，曲がると外へずれ，出口の向きに遅れます．これを次のモデルで計算し，前を短く・後ろを長くして打ち消します(<code>Slalom_SmallTurnOffsets</code>)．</li>
+</ul>
+<div class="eq">進む向き = 機体の向き − β
+dβ/dt = (K × v[m/s] × ω[rad/s] − β) / C          K = 0.0219，C = 0.02 秒
+後ろのオフセットには，速さによらない遅れ 7.5mm も足す(原因は未確認)</div>
+
+<div class="tbl">
+<table>
+  <thead><tr><th class="n">小回りの速さ</th><th class="n">最高角速度</th><th class="n">前のオフセット</th><th class="n">後ろのオフセット</th><th class="n">前の壁の閾値 FL+FR</th><th class="n">横加速度</th></tr></thead>
+  <tbody>
+    <tr><td class="n">300mm/s</td><td class="n">270°/s</td><td class="n">9.97mm</td><td class="n">20.83mm</td><td class="n">390.5</td><td class="n">0.14G</td></tr>
+    <tr><td class="n">400mm/s</td><td class="n">360°/s</td><td class="n">8.38mm</td><td class="n">22.19mm</td><td class="n">382.9</td><td class="n">0.26G</td></tr>
+    <tr><td class="n">500mm/s</td><td class="n">450°/s</td><td class="n">6.28mm</td><td class="n">23.81mm</td><td class="n">373.0</td><td class="n">0.40G</td></tr>
+    <tr><td class="n">600mm/s</td><td class="n">540°/s</td><td class="n">3.65mm</td><td class="n">25.39mm</td><td class="n">360.8</td><td class="n">0.58G</td></tr>
+    <tr><td class="n">700mm/s</td><td class="n">630°/s</td><td class="n">0.55mm</td><td class="n">27.34mm</td><td class="n">346.5</td><td class="n">0.78G</td></tr>
+  </tbody>
+</table>
+</div>
+<p>表は機体の <code>slalom.c</code> を PC でコンパイルして求めた値です(計算)．K と 7.5mm は，探索と最短走行のログ(壁切れ補正と前壁補正のずれ)から決めました(9.3)．速さごとの調整値は持たず，1つのモデルで 300〜700mm/s をまかないます．</p>
+
+<details class="code"><summary><span class="lbl">コード</span><span>スラロームの形を 1ms ずつ足し込んで求める</span><span class="file">Core/Inc/logic/control/slalom.h，Core/Src/logic/control/slalom.c</span></summary><pre><code class="language-c">typedef struct {
+    float v_mm_s;      // 並進の速さ
+    float omega_dps;   // 最高角速度
+    float alpha_dps2;  // 角加速度
+    float angle_deg;   // 回る角度(正の値)
+} SlalomParams;
+
+typedef struct {
+    float forward_mm;     // 曲がる間に、曲がり始めの向きへ進む距離
+    float side_mm;        // 曲がる間に、曲がる側へ進む距離
+    float forward_max_mm; // 曲がり始めの向きへ一番進んだ距離(180° で使う)
+    float length_mm;      // 曲がる間に進む道のり(= v × 時間)
+    float time_s;         // 曲がっている時間
+} SlalomShape;
+
+SlalomShape Slalom_ComputeShape(const SlalomParams *p) {
+    SlalomShape s = { 0 };
+    VelocityProfile prof;
+    VelocityProfile_Start(&amp;prof, p-&gt;angle_deg, 0.0f, p-&gt;omega_dps, 0.0f, p-&gt;alpha_dps2);
+    // ISR と同じく、1tick ごとに角速度を進め、その tick の向きで v × dt だけ進む
+    float theta = 0.0f;
+    uint32_t ticks = 0;
+    while (!prof.done &amp;&amp; ticks &lt; 100000u) {
+        VelocityProfile_Step(&amp;prof, CONTROL_DT_S);
+        theta += prof.v * CONTROL_DT_S;
+        float th = theta * DEG_TO_RAD;
+        s.forward_mm += p-&gt;v_mm_s * cosf(th) * CONTROL_DT_S;
+        s.side_mm += p-&gt;v_mm_s * sinf(th) * CONTROL_DT_S;
+        if (s.forward_mm &gt; s.forward_max_mm) s.forward_max_mm = s.forward_mm;
+        ticks++;
+    }
+    s.time_s = (float)ticks * CONTROL_DT_S;
+    s.length_mm = p-&gt;v_mm_s * s.time_s;
+    return s;
+}</code></pre></details>
+<details class="code"><summary><span class="lbl">コード</span><span>滑りのモデルでオフセットを直す</span><span class="file">Core/Src/logic/control/slalom.c</span></summary><pre><code class="language-c">static void SlipTick(SlipSim *s, float om_dps, float h) {
+    float target = s-&gt;K * (s-&gt;v * 1e-3f) * (om_dps * DEG_TO_RAD);
+    if (s-&gt;C &lt;= 0.0f) {
+        s-&gt;beta = target;
+    } else {
+        s-&gt;beta += (1.0f - expf(-h / s-&gt;C)) * (target - s-&gt;beta);   // 1次遅れを厳密に1歩進める
+    }
+    s-&gt;th_deg += om_dps * h;
+    float a = s-&gt;th_deg * DEG_TO_RAD - s-&gt;beta;
+    s-&gt;x += s-&gt;v * h * cosf(a);
+    s-&gt;y += s-&gt;v * h * sinf(a);
+}
+
+SlalomOffsets Slalom_SmallTurnOffsets(const SlalomParams *p) {
+    SlalomShape sh = Slalom_ComputeShape(p);
+    float pre0, post0;
+    const float half = SECTION_MM * 0.5f; // 小回りは境界の真ん中 → 隣の境界の真ん中
+    Slalom_Turn90Offsets(&amp;sh, half, &amp;pre0, &amp;post0);
+
+    // スリップ: 出口のずれを打ち消すように直す(前を伸ばすと出口の線が外へずれ、後ろを伸ばすと出口が先へ進む)
+    float pre_adj = 0.0f, post_adj = 0.0f;
+    for (int i = 0; i &lt; 3; i++) {
+        SlalomSlipError e = Slalom_SlipError90(p, half, pre0 + pre_adj, post0 + post_adj,
+                                               SECTION_MM, SLALOM_SLIP_K, SLALOM_SLIP_C_S);
+        pre_adj -= e.lat_final_mm;
+        post_adj -= e.along_mm;
+    }
+    post_adj += SLALOM_EXTRA_LAG_MM;   // スリップ以外の遅れ(速さによらず一定)
+    pre_adj += SLALOM_PRE_ADJ_MM;      // 手で足す分(ふつうは 0)
+    post_adj += SLALOM_POST_ADJ_MM;
+
+    SlalomOffsets o = { pre0 + pre_adj, post0 + post_adj, pre_adj, post_adj };
+    return o;
+}
+
+float Slalom_FrontRefSum(float pre_adj_mm) {
+    return SLALOM_FRONT_REF_SUM_AT_PRE0 + SLALOM_FRONT_SUM_PER_MM * pre_adj_mm;
+}</code></pre></details>
+
+<h3 id="s5-4"><span class="num">5.4</span>大回り</h3>
+<ul>
+  <li><strong>大回り 90°</strong>: 区画の中心から斜め隣の区画の中心へ曲がります．600mm/s・230°/s・3,000°/s² で，前 7.55mm・後ろ 6.35mm，曲がる時間 0.468 秒，横加速度 0.25G です(計算)．</li>
+  <li><strong>大回り 180°</strong>: 柱を回る U ターンです．横にちょうど1区画移る角速度を二分法で求めます．500mm/s・3,000°/s² で 323.3°/s，前 65.02mm・後ろ 63.81mm です(計算)．</li>
+</ul>
+<p>大回りの前後の調整値は今は 0 で，滑りのモデルは小回りだけに使っています．</p>
+</section>
+
+<section class="chapter">
+<h2 id="ch6"><span class="num">6</span>軌道に沿って動かす</h2>
+<div class="axis" aria-hidden="true"><span>考える</span><span class="bar"><span class="span" style="left:62%;width:30%"></span></span><span>動かす</span></div>
+<p class="chapter-lead">割り込みの中で，目標に沿って車輪を回す所です．</p>
+
+<h3 id="s6-1"><span class="num">6.1</span>1ms の割り込みの流れ</h3>
+<p><code>App_ControlTick</code>(<code>Core/Src/app/control_loop.c</code>)は，1ms ごとに次の順で動きます．その前に壁センサーを読み，その後にログの1行を写します(1.3)．</p>
+<ol class="flow">
+  <li><div><strong>エンコーダ</strong>: 1ms の差から車輪の速さと自己位置を求める(<code>Odometry_Update</code>)</div></li>
+  <li><div><strong>ジャイロ</strong>: 角速度を読み，向きを足し込む．ゼロ点の測り直し中なら値も足し込む</div></li>
+  <li><div><strong>指令と台形</strong>: 新しい指令を取り込み，台形を1歩進める(<code>UpdateProfile</code>)</div></li>
+  <li><div><strong>目標の距離と向き</strong>: 迷路の軸 += ω_ref × 1ms，目標の距離 += v_ref × 1ms，進んだ距離 += 車輪の平均 × 1ms</div></li>
+  <li><div><strong>壁の制御</strong>: まっすぐ進んでいる間だけ，左右の壁から向きのオフセットの目標を作る(7.1)</div></li>
+  <li><div><strong>壁切れ</strong>: 左右の壁センサーがしきい値を上から下へ切った所の目標の距離を残す(7.2)</div></li>
+  <li><div><strong>オフセット</strong>を 90°/s までの速さで目標へ近づけ，目標の向き = 迷路の軸 + オフセット</div></li>
+  <li><div><strong>位置のループ</strong>: Δv = 10 × (目標の距離 − 進んだ距離)．±200mm/s まで</div></li>
+  <li><div><strong>向きのループ</strong>: Δω = 25 × 角度の誤差 + 0.5 × 角速度の誤差．±6rad/s まで</div></li>
+  <li><div><strong>車輪の目標</strong>: (v_ref + Δv，ω_ref + Δω) を運動学で左右に分ける．FF 用には目標だけを分ける</div></li>
+  <li><div><strong>フェイルセーフ</strong>: 電池・速さの偏差・角速度を見る(8.5)</div></li>
+  <li><div><strong>ログの値</strong>を書く．制御が無効でも，測った値は書く</div></li>
+  <li><div><strong>止める判断</strong>: フェイルセーフ中なら毎回止め直す．無効ならモーターを止めて戻る．有効になった瞬間なら PI の積分を捨てる</div></li>
+  <li><div><strong>車輪のループ</strong>: FF + PI → 電圧 → 電池の電圧で割って PWM → <code>Motor_Drive</code></div></li>
+</ol>
+
+<h3 id="s6-2"><span class="num">6.2</span>状態推定</h3>
+<ul>
+  <li><strong>車輪の速さ</strong>: エンコーダの 1ms の差 × 1パルスの距離 0.001413mm です(タイヤ1回転 52,933 パルス．計算)．速さの細かさは 1.41mm/s です．</li>
+  <li><strong>距離と向き</strong>: 進んだ距離は左右の車輪の平均を，向きはジャイロ(±2,000°/s，16.4 LSB/(°/s))の角速度を足し込みます．</li>
+  <li><strong>寸法は走りに合わせた実効値</strong>です．タイヤの直径は 23.81mm(ノギスでは 23.35mm)，トレッドは 64.75mm(設計 57.90mm)です(9.3)．</li>
+  <li>車輪だけで足し込む自己位置(x，y，θ)は，表示とログにだけ使い，制御には使いません．</li>
+</ul>
+
+<details class="code"><summary><span class="lbl">コード</span><span>エンコーダの差から車輪の速さと自己位置</span><span class="file">Core/Src/logic/state_estimation/odometry.c</span></summary><pre><code class="language-c">WheelVelocity Odometry_Update(Odometry_t *odo, int16_t delta_l, int16_t delta_r, float dt) {
+    WheelVelocity wheel = { 0.0f, 0.0f };
+    if (dt &lt;= 0.0f) return wheel;
+    wheel.left_mm_s  = (ENCODER_L_SIGN * (float)delta_l) * MM_PER_PULSE / dt;
+    wheel.right_mm_s = (ENCODER_R_SIGN * (float)delta_r) * MM_PER_PULSE / dt;
+    RobotVelocity robot = Kinematics_WheelToRobot(wheel);
+    odo-&gt;pose.x_mm      += robot.linear_mm_s * cosf(odo-&gt;pose.theta_rad) * dt;
+    odo-&gt;pose.y_mm      += robot.linear_mm_s * sinf(odo-&gt;pose.theta_rad) * dt;
+    odo-&gt;pose.theta_rad += robot.angular_rad_s * dt;
+    return wheel;
+}</code></pre></details>
+
+<h3 id="s6-3"><span class="num">6.3</span>FF が主役，FB は残りを直す</h3>
+<p>内側に車輪ごとの速さのループ，外側に位置と向きのループを置くカスケード制御です(図10)．電圧のほとんどは目標だけから作る FF(フィードフォワード)が出し，FB(PI と外側のループ)は見込みとのずれだけを直します(2自由度制御)．</p>
+
+<figure class="fig">
+<div class="fig-box wide">
+<svg viewBox="0 0 940 400" role="img" aria-label="制御のブロック図">
+  <defs>
+    <marker id="ah10" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="fill-dim"/></marker>
+  </defs>
+  <path d="M883,150 V24 H265 V38" class="ln" marker-end="url(#ah10)"/>
+  <text x="575" y="16" text-anchor="middle" class="t-s t-dim">距離 s，向き θ，角速度 ω(エンコーダ・ジャイロ)</text>
+  <path d="M883,206 V350 H558 V192" class="ln" marker-end="url(#ah10)"/>
+  <text x="720" y="342" text-anchor="middle" class="t-s t-dim">車輪の速さ(エンコーダ)</text>
+  <text x="566" y="214" class="t-m">−</text>
+
+  <path d="M80,150 V72 H178" class="ln" marker-end="url(#ah10)"/>
+  <text x="88" y="140" class="t-s t-dim">積分 → s_ref，θ_ref</text>
+  <path d="M350,72 H400 V164" class="ln" marker-end="url(#ah10)"/>
+  <text x="406" y="120" class="t-s t-dim">Δv，Δω</text>
+  <path d="M140,178 H386" class="ln" marker-end="url(#ah10)"/>
+  <text x="250" y="170" text-anchor="middle" class="t-s t-dim">v_ref，ω_ref</text>
+  <path d="M412,178 H430" class="ln" marker-end="url(#ah10)"/>
+  <path d="M528,178 H544" class="ln" marker-end="url(#ah10)"/>
+  <path d="M570,178 H586" class="ln" marker-end="url(#ah10)"/>
+  <path d="M672,178 H686" class="ln" marker-end="url(#ah10)"/>
+  <path d="M712,178 H726" class="ln" marker-end="url(#ah10)"/>
+  <path d="M814,178 H838" class="ln" marker-end="url(#ah10)"/>
+
+  <path d="M80,206 V290 H586" class="gap"/>
+  <path d="M80,206 V290 H586" class="ln" marker-end="url(#ah10)"/>
+  <text x="300" y="282" text-anchor="middle" class="t-s t-dim">v_ref，ω_ref，a_ref，1.5 × α_ref</text>
+  <path d="M672,290 H700 V192" class="ln" marker-end="url(#ah10)"/>
+
+  <rect x="20" y="150" width="120" height="56" rx="9" class="box-app"/>
+  <text x="80" y="174" text-anchor="middle" class="t-m">台形</text>
+  <text x="80" y="194" text-anchor="middle" class="t-s t-dim">目標</text>
+  <rect x="180" y="40" width="170" height="64" rx="9" class="box-app"/>
+  <text x="265" y="62" text-anchor="middle" class="t-m">位置・向きのループ</text>
+  <text x="265" y="80" text-anchor="middle" class="t-s t-mono">Δv = 10·e_s</text>
+  <text x="265" y="96" text-anchor="middle" class="t-s t-mono">Δω = 25·e_θ + 0.5·e_ω</text>
+  <text x="265" y="120" text-anchor="middle" class="t-s t-dim">θ_ref = 軸 + 壁の制御のオフセット</text>
+  <circle cx="400" cy="178" r="12" class="box"/>
+  <text x="400" y="183" text-anchor="middle" class="t-m">+</text>
+  <rect x="432" y="150" width="96" height="56" rx="9" class="box-think"/>
+  <text x="480" y="174" text-anchor="middle" class="t-m">運動学</text>
+  <text x="480" y="194" text-anchor="middle" class="t-s t-dim">左右の目標</text>
+  <circle cx="558" cy="178" r="12" class="box"/>
+  <text x="558" y="183" text-anchor="middle" class="t-m">+</text>
+  <rect x="588" y="150" width="84" height="56" rx="9" class="box-think"/>
+  <text x="630" y="174" text-anchor="middle" class="t-m">PI</text>
+  <text x="630" y="194" text-anchor="middle" class="t-s t-dim">車輪ごと</text>
+  <circle cx="700" cy="178" r="12" class="box"/>
+  <text x="700" y="183" text-anchor="middle" class="t-m">+</text>
+  <rect x="728" y="150" width="86" height="56" rx="9" class="box-app"/>
+  <text x="771" y="174" text-anchor="middle" class="t-m">÷ 電池</text>
+  <text x="771" y="194" text-anchor="middle" class="t-s t-dim">→ PWM</text>
+  <rect x="840" y="150" width="86" height="56" rx="9" class="box-move"/>
+  <text x="883" y="174" text-anchor="middle" class="t-m">モーター</text>
+  <text x="883" y="194" text-anchor="middle" class="t-s t-dim">と機体</text>
+  <rect x="588" y="262" width="84" height="56" rx="9" class="box-app"/>
+  <text x="630" y="286" text-anchor="middle" class="t-m">FF</text>
+  <text x="630" y="306" text-anchor="middle" class="t-s t-dim">目標だけ</text>
+  <text x="20" y="386" class="t-s t-dim">時定数(計算): 車輪の PI 約 18ms ／ 向き 0.06 秒 ／ 位置 0.1 秒．外側ほど遅い</text>
+</svg>
+</div>
+<figcaption><b>図10</b>並進と回転のカスケード制御．FF は目標だけから作り，FB は見込みとのずれだけを直す．電圧で計算し，最後に電池の電圧で割って PWM にする．</figcaption>
+</figure>
+
+<div class="eq">FF   = FRIC × sign(v*) + GAIN × v* + ACC × a*      v*，a*: 車輪の目標の速さと加速度(回転の加速度の分は 1.5 倍)
+PI   = 0.015 × e + 0.0376 × ∫e dt                    e = 車輪の目標 − 実際の車輪の速さ
+電圧 = FF + PI，  PWM = 電圧 ÷ 電池の電圧 × 4199</div>
+
+<div class="tbl">
+<table>
+  <thead><tr><th>FF の項</th><th class="n">左</th><th class="n">右</th><th>意味</th></tr></thead>
+  <tbody>
+    <tr><td><code>VELOCITY_FF_FRIC</code></td><td class="n">0.32V</td><td class="n">0.16V</td><td>摩擦(速さによらない)</td></tr>
+    <tr><td><code>VELOCITY_FF_GAIN</code></td><td class="n">0.00075</td><td class="n">0.00050</td><td>速さに比例する分(逆起電力と粘性) [V/(mm/s)]</td></tr>
+    <tr><td><code>VELOCITY_FF_ACC</code></td><td class="n">0.000275</td><td class="n">0.000275</td><td>加速に比例する分(慣性) [V/(mm/s²)]</td></tr>
+    <tr><td>超信地旋回の摩擦</td><td class="n">0.57 / 0.64V</td><td class="n">0.69 / 0.76V</td><td>タイヤが横にこすれる分(左回り / 右回り)</td></tr>
+  </tbody>
+</table>
+</div>
+<ul>
+  <li><strong>電圧で考える</strong>: 電池の電圧で割ってから PWM にするので，電池が減っても同じ効き方です．FF の各項に物理の意味(摩擦で 0.32V など)が付きます．</li>
+  <li><strong>FF は目標だけから作る</strong>: 実測を混ぜると，止まっているときに小さな揺れで sign の符号が入れ替わり，摩擦の電圧(±0.3V)がばたばたと反転します．目標が 0 なら摩擦の電圧も 0 です．</li>
+  <li><strong>PI は飽和している間は積分を止める</strong>: 出力が上限・下限に張り付いている間に積分を続けると，I 項が溜まりすぎて行き過ぎます．</li>
+  <li><strong>外側のループは止まっていても効かせる</strong>: 閾値で切ったりせず，揺れが出たらゲインで直す方針です．床ごと機体を回されても同じ向きに戻るのは，これが常に効いているからです．</li>
+  <li><strong>時定数(計算)</strong>: 車輪のループは約 18ms(Kp ÷ ACC ≒ 55rad/s)，向きは (1 + 0.5) ÷ 25 = 0.06 秒，位置は 0.1 秒，壁の制御で横のずれが戻るのは 0.25〜0.42 秒です．外側ほど遅くして，「内側はすぐ目標に合う」という前提を守っています．</li>
+</ul>
+<p>例(計算): 500mm/s で巡航するときの FF は，左 0.32 + 0.00075 × 500 = 0.695V，右 0.41V です．2,000mm/s² で加速する間は，さらに 0.55V を足します．</p>
+
+<details class="code"><summary><span class="lbl">コード</span><span>車輪ごとの FF(目標だけから作る)</span><span class="file">Core/Src/app/control_loop.c</span></summary><pre><code class="language-c">    float ff_l = VELOCITY_FF_FRIC_L * SignOf(target_wheel_ff.left_mm_s)
+               + VELOCITY_FF_GAIN_L * target_wheel_ff.left_mm_s
+               + VELOCITY_FF_ACC_L  * target_wheel_acc.left_mm_s;
+    float ff_r = ...(右も同じ)
+
+    // 超信地旋回(直進の目標が0で、旋回の目標がある)では、タイヤが横にこすれる摩擦を足す。
+    if (s_target_mm_s == 0.0f &amp;&amp; s_target_acc == 0.0f &amp;&amp; s_target_omega_dps != 0.0f) {
+        if (s_target_omega_dps &gt; 0.0f) {   // 反時計回り(左回り): 右の車輪が前へ、左が後ろへ
+            ff_l -= PIVOT_FF_FRIC_CCW_L;
+            ff_r += PIVOT_FF_FRIC_CCW_R;
+        } else {                           // 時計回り(右回り): 左の車輪が前へ、右が後ろへ
+            ff_l += PIVOT_FF_FRIC_CW_L;
+            ff_r -= PIVOT_FF_FRIC_CW_R;
+        }
+    }
+    ...
+    out = VelocityPID_Update(&amp;s_vpid, target_wheel, s_actual, CONTROL_DT_S);
+    ...
+    s_pwm.left  = VoltageToPWM(ff_l + out.left_mm_s,  vbat);
+    s_pwm.right = VoltageToPWM(ff_r + out.right_mm_s, vbat);
+    Motor_Drive(s_pwm.left, s_pwm.right);</code></pre></details>
+<details class="code"><summary><span class="lbl">コード</span><span>電圧を電池の電圧で割って PWM にする</span><span class="file">Core/Src/app/control_loop.c</span></summary><pre><code class="language-c">// モーター電圧[V]を、そのときの電池電圧で割ってdutyにし、符号付きPWMレンジ[-PWM_MAX, PWM_MAX]へ変換・クランプする
+static int16_t VoltageToPWM(float volt, float vbat) {
+    float pwm = volt / vbat * (float)PWM_MAX;
+    if (pwm &gt; (float)PWM_MAX) return (int16_t)PWM_MAX;
+    if (pwm &lt; -(float)PWM_MAX) return (int16_t)-PWM_MAX;
+    return (int16_t)pwm;
+}
+
+// 摩擦FF用の符号。目標0のときは0(止まっている所に摩擦ぶんの電圧をかけない)。
+static float SignOf(float v) {
+    if (v &gt; 0.0f) return 1.0f;
+    if (v &lt; 0.0f) return -1.0f;
+    return 0.0f;
+}</code></pre></details>
+<details class="code"><summary><span class="lbl">コード</span><span>飽和している間は積分を止める PID</span><span class="file">Core/Inc/logic/control/pid.h，Core/Src/logic/control/pid.c</span></summary><pre><code class="language-c">typedef struct {
+    float kp; float ki; float kd;
+    float integral;
+    float prev_error;
+} PID_t;
+
+float PID_Update(PID_t *pid, float error, float dt, float output_min, float output_max) {
+    float derivative = (dt &gt; 0.0f) ? (error - pid-&gt;prev_error) / dt : 0.0f;
+    pid-&gt;prev_error = error;
+
+    float output = pid-&gt;kp * error + pid-&gt;ki * pid-&gt;integral + pid-&gt;kd * derivative;
+
+    if (output &lt;= output_max &amp;&amp; output &gt;= output_min) {   // 飽和していないときだけ
+        pid-&gt;integral += error * dt;                        // 積分を進める
+        output = pid-&gt;kp * error + pid-&gt;ki * pid-&gt;integral + pid-&gt;kd * derivative;
+    }
+
+    if (output &gt; output_max) output = output_max;
+    if (output &lt; output_min) output = output_min;
+    return output;
+}</code></pre></details>
+<details class="code"><summary><span class="lbl">コード</span><span>向きのループ(止まっていても効かせる)</span><span class="file">Core/Src/app/control_loop.c</span></summary><pre><code class="language-c">    float omega_ref = s_target_omega_dps * DEG_TO_RAD;
+    float omega_meas = s_gyro_z_dps * DEG_TO_RAD;
+    float angle_err_deg = s_angle_ref_deg - s_gyro_angle_deg;
+    float ang_corr = 0.0f;
+    // 制御が有効な間は、止まっていても常に効かせる(止まっている間も向きを保つ)
+    if (ANGULAR_CONTROL_ENABLE &amp;&amp; !s_wall_push &amp;&amp; control_active) {
+        ang_corr = ANGLE_KP * angle_err_deg * DEG_TO_RAD + ANGULAR_KP * (omega_ref - omega_meas);
+        if (ang_corr &gt; ANGULAR_CORR_LIMIT_RAD_S) ang_corr = ANGULAR_CORR_LIMIT_RAD_S;
+        if (ang_corr &lt; -ANGULAR_CORR_LIMIT_RAD_S) ang_corr = -ANGULAR_CORR_LIMIT_RAD_S;
+    }</code></pre></details>
+
+<h3 id="s6-4"><span class="num">6.4</span>I 項を目盛りにして FF を合わせる</h3>
+<p>FF を目標だけから作っているので，FF が合っていれば定常の I 項は 0 になり，合っていなければ足りない分が I 項に溜まります．ログの <code>i_l</code>，<code>i_r</code> の列が，FF の誤差の目盛りになります．</p>
+<p>2026-10-03 の台形のログ3本で，区間ごとに I 項を平均すると，FF を直す前と後が見えます(この記事のために計算．左 / 右)．</p>
+<div class="tbl">
+<table>
+  <thead><tr><th>ログ</th><th>その時の FF</th><th class="n">加速中の I 項</th><th class="n">巡航の I 項</th><th class="n">減速中の I 項</th></tr></thead>
+  <tbody>
+    <tr><td><code>trapezoid_20261003_193347</code></td><td>加速の項なし．巡航で 0.66 / 0.84V</td><td class="n">+0.13 / +0.13V</td><td class="n">−0.06 / −0.22V</td><td class="n">−0.16 / −0.31V</td></tr>
+    <tr><td><code>trapezoid_20261003_193630</code></td><td>同じ</td><td class="n">+0.13 / +0.11V</td><td class="n">−0.06 / −0.17V</td><td class="n">−0.19 / −0.34V</td></tr>
+    <tr><td><code>trapezoid_20261003_194005</code></td><td>今の FRIC・GAIN と ACC 0.00025</td><td class="n">+0.02 / 0.00V</td><td class="n">0.00 / 0.00V</td><td class="n">−0.04 / −0.01V</td></tr>
+  </tbody>
+</table>
+</div>
+<p>上の2本は加速の項がないので，加速中は I 項が正(足りない)，減速中は負(多すぎ)に溜まっています．3本目は，どの区間でも 0 の近くです．</p>
+<p>この後も同じ読み方で詰めました．加速度を 2,000 / 3,000 / 4,000mm/s² にしたログで加速中の I 項が 0.03 / 0.05 / 0.09V と加速度に比例して正だったので ACC を 10% 上げ，右の車軸のねじを締め直したら巡航中の I 項が −0.37V になったので，右の FRIC を 0.53V から 0.16V に下げました．</p>
+</section>
+
+<section class="chapter">
+<h2 id="ch7"><span class="num">7</span>センサーで位置と向きを直す</h2>
+<div class="axis" aria-hidden="true"><span>考える</span><span class="bar"><span class="span" style="left:50%;width:42%"></span></span><span>動かす</span></div>
+<p class="chapter-lead">エンコーダとジャイロだけでは，タイヤの滑りや直径のずれで，位置と向きが少しずつずれます．迷路の壁という「本当の位置の手がかり」で直します．前後のずれはメインが境界の位置を直し，向きのずれは割り込みが目標の向きを直します(図11)．</p>
+
+<figure class="fig">
+<div class="fig-box wide">
+<svg viewBox="0 0 900 300" role="img" aria-label="補正が効く場所">
+  <defs>
+    <marker id="ah11" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="fill-dim"/></marker>
+  </defs>
+  <text x="20" y="22" class="t-s t-think">前後のずれ → メインが境界の位置を直す</text>
+  <text x="20" y="40" class="t-s t-move">向きのずれ → 割り込みが目標の向きを直す</text>
+  <text x="300" y="70" text-anchor="middle" class="t-s t-move">壁の制御: 境界から境界の間は，左右の壁で真ん中へ</text>
+  <rect x="56" y="92" width="8" height="136" class="wall"/>
+  <rect x="66" y="84" width="468" height="8" class="wall"/>
+  <rect x="66" y="228" width="708" height="8" class="wall"/>
+  <rect x="54" y="82" width="12" height="12" class="post"/>
+  <rect x="294" y="82" width="12" height="12" class="post"/>
+  <rect x="534" y="82" width="12" height="12" class="post"/>
+  <rect x="774" y="82" width="12" height="12" class="post"/>
+  <rect x="54" y="226" width="12" height="12" class="post"/>
+  <rect x="294" y="226" width="12" height="12" class="post"/>
+  <rect x="534" y="226" width="12" height="12" class="post"/>
+  <rect x="774" y="226" width="12" height="12" class="post"/>
+  <path d="M300,96 V224 M540,96 V224 M780,96 V224" class="ln-faint" stroke-dasharray="4 4"/>
+  <path d="M66,160 H780" class="ln"/>
+  <path d="M780,160 H880" class="ln-dash" marker-end="url(#ah11)"/>
+  <path d="M190,148 L214,160 L190,172 Z" class="fill-ink"/>
+  <path d="M644,56 V250" class="ln-think" stroke-dasharray="5 4"/>
+  <text x="652" y="48" class="t-s t-think">壁切れ: 左の壁が切れた瞬間，</text>
+  <text x="652" y="66" class="t-s t-think">中心は境界 + 78mm(右は 83mm)</text>
+  <path d="M764,120 V200" class="ln-think" stroke-dasharray="5 4"/>
+  <text x="758" y="262" text-anchor="end" class="t-s t-think">壁を読む(境界の 12mm 手前)</text>
+  <path d="M768,176 V184 H808 V176" class="ln-move"/>
+  <text x="800" y="288" text-anchor="middle" class="t-s t-think">前の壁で曲がり始め(±15mm)</text>
+  <text x="64" y="262" class="t-s t-think">尻当て: 後ろの壁に押し当てて基準を取り直す</text>
+</svg>
+</div>
+<figcaption><b>図11</b>補正が効く場所(横は 1mm ≒ 1.33px)．壁の制御は向きを，壁切れ・前の壁・尻当ては前後の位置(尻当ては向きも)を直す．</figcaption>
+</figure>
+
+<h3 id="s7-1"><span class="num">7.1</span>横の壁で真ん中へ(壁の制御)</h3>
+<div class="eq">誤差       = (L − 312) − (R − 282)          片側の壁だけなら，その側の差 × 2(右は符号が逆)
+オフセット = −0.03 × (500 / v) × 誤差 [°]   ±5° で頭打ち．90°/s までの速さで近づける
+目標の向き = 迷路の軸の向き + オフセット</div>
+<ul>
+  <li><strong>向きをずらす形</strong>: はじめは誤差に比例して向きを回す(向きを積分する)形でした．すると大きく寄ったときに向きが 8.7° 回ったまま残り，曲がった後に斜めのまま壁に当たりました(2026-10-07)．オフセットの形なら，真ん中に戻れば向きも迷路の軸に戻ります．</li>
+  <li><strong>ゲインを 1/v に</strong>: 横に戻る速さは「速さ × sin(オフセット)」なので，ゲインを 1/v にすると，真ん中に戻るまでの時間が速さによらず同じになります．時定数は 0.25〜0.42 秒です(計算．横のセンサーの傾きの見積もり 4.5〜7.8 AD/mm による)．</li>
+  <li><strong>切れ目では使わない</strong>: 2mm 進むごとに値を比べ，15 を超えて変わったらその側を 40mm の間使いません．壁の切れ目や柱の横で「壁が遠くなった」と間違えて，ない壁に吸い寄せられないためです．</li>
+  <li><strong>使う所</strong>: 区画の境界から境界までの直進だけです．真ん中からの半区画，曲がる区画，尻当てでは使いません．区画の真ん中ではセンサーが柱のあたりを見ているためです．</li>
+</ul>
+
+<details class="code"><summary><span class="lbl">コード</span><span>壁の制御(切れ目は使わない，ゲインは 1/v)</span><span class="file">Core/Inc/logic/control/wall_control.h，Core/Src/logic/control/wall_control.c</span></summary><pre><code class="language-c">typedef struct {
+    uint16_t last_value;   // 前に比べたときの値
+    float last_dist_mm;    // 前に比べたときの距離
+    float hold_until_mm;   // この距離までは使わない(切れ目・柱の横)
+} WallSideState;
+
+typedef struct {
+    WallSideState left;
+    WallSideState right;
+    bool started;          // Reset 後、最初の Update で比べる基準を取ったか
+} WallControl;
+
+// WALL_EDGE_STEP_MM 進むごとに値を比べ、急に変わっていたら、しばらく使わないようにする。
+static bool SideUsable(WallSideState *s, uint16_t value, uint16_t threshold, float dist_mm) {
+    if (dist_mm - s-&gt;last_dist_mm &gt;= WALL_EDGE_STEP_MM) {
+        int32_t diff = (int32_t)value - (int32_t)s-&gt;last_value;
+        if (diff &gt; WALL_EDGE_DIFF || diff &lt; -WALL_EDGE_DIFF) {
+            s-&gt;hold_until_mm = dist_mm + WALL_EDGE_HOLD_MM;
+        }
+        s-&gt;last_value = value;
+        s-&gt;last_dist_mm = dist_mm;
+    }
+    return value &gt; threshold &amp;&amp; dist_mm &gt;= s-&gt;hold_until_mm;
+}
+
+float WallControl_Update(WallControl *wc, WallSensorValues v, float dist_mm, float speed_mm_s,
+                         bool *used_left, bool *used_right) {
+    ...(最初の呼び出しで基準を取る)
+    bool use_l = SideUsable(&amp;wc-&gt;left, v.l, WALL_TH_L, dist_mm);
+    bool use_r = SideUsable(&amp;wc-&gt;right, v.r, WALL_TH_R, dist_mm);
+    ...
+    float err_l = (float)v.l - (float)WALL_REF_L; // 正: 左の壁に近い
+    float err_r = (float)v.r - (float)WALL_REF_R; // 正: 右の壁に近い
+    float err;
+    if (use_l &amp;&amp; use_r)  err = err_l - err_r;
+    else if (use_l)      err = 2.0f * err_l;
+    else if (use_r)      err = -2.0f * err_r;
+    else                 return 0.0f;
+
+    float speed = (speed_mm_s &gt; WALL_KP_MIN_V_MM_S) ? speed_mm_s : WALL_KP_MIN_V_MM_S;
+    float kp = WALL_KP_DEG * (WALL_KP_REF_V_MM_S / speed);
+
+    float offset = -kp * err;   // 左に寄っている(err &gt; 0)なら右へ向ける(時計回り = 負)
+    ...(±WALL_OFFSET_MAX_DEG で頭打ち)
+    return offset;
+}</code></pre></details>
+
+<h3 id="s7-2"><span class="num">7.2</span>壁切れで前後を直す</h3>
+<ul>
+  <li>横の壁が切れた瞬間，機体の中心は区画の境界を左で 78mm，右で 83mm 過ぎた所にいるはずです(ログ 200 回から決めた．右の方が約 5mm 遅く切れる)．</li>
+  <li>割り込みは，壁センサーがしきい値を上から下へ切った瞬間の目標の距離を残し，通し番号を進めます．柱の横で一瞬跳ねた値に引っかからないよう，その前に 30mm 以上壁が続いたときだけ数えます．</li>
+  <li>メインは一番近い境界から「切れるはずだった位置」を求め，ずれ c だけ次の境界の位置をずらします．±30mm より外れたら読み違いとみなして使わず，1回に直すのは ±20mm までです．</li>
+</ul>
+<p>小回りの滑りのモデル(5.3)を入れる前と後で，同じ迷路の壁切れ補正のずれを比べると，RMS 14.5mm → 5.0mm，平均 +10.6mm → +0.4mm，上限に張り付いた回 4 → 0 でした(2026-10-08)．補正のずれは，モデルの合い方を見る物差しにもなります．</p>
+
+<details class="code"><summary><span class="lbl">コード</span><span>壁切れ補正</span><span class="file">Core/Src/app/search_run.c</span></summary><pre><code class="language-c">static bool EdgeCorr_Check(EdgeCorr *ec, float *corr) {
+    uint8_t side;
+    float pos;
+    uint32_t seq = App_GetWallEdge(&amp;side, &amp;pos);          // 割り込みが見つけた壁切れ
+    if (seq == ec-&gt;seq) return false;                     // 新しいものがない
+    ec-&gt;seq = seq;
+    float edge_mm = (side == 1u) ? WALL_EDGE_POS_R_MM : WALL_EDGE_POS_L_MM;
+    // 一番近い境界(boundary0 + 1区画 × k)を選ぶ
+    float k = floorf((pos - edge_mm - ec-&gt;boundary0) / SECTION_MM + 0.5f);
+    if (k &lt; 0.0f) k = 0.0f;
+    float expected = ec-&gt;boundary0 + k * SECTION_MM + edge_mm;
+    float c = pos - expected;
+    if (c &gt; WALL_EDGE_WINDOW_MM || c &lt; -WALL_EDGE_WINDOW_MM) return false; // 予想から外れすぎ(使わない)
+    if (c &gt; WALL_EDGE_MAX_CORR_MM) c = WALL_EDGE_MAX_CORR_MM;
+    if (c &lt; -WALL_EDGE_MAX_CORR_MM) c = -WALL_EDGE_MAX_CORR_MM;
+    Ev(LOG_EV_EDGE_CORR, (float)side, WALL_EDGE_CORR_ENABLE ? c : 0.0f, expected, pos, 0.0f);
+    if (!WALL_EDGE_CORR_ENABLE) return false;
+    ec-&gt;boundary0 += c;
+    *corr = c;
+    return true;
+}</code></pre></details>
+
+<h3 id="s7-3"><span class="num">7.3</span>前の壁で曲がり始めを合わせる</h3>
+<ul>
+  <li>小回りで曲がる区画の奥に壁があれば，距離で決めた曲がり始めの前後 15mm の間で，FL + FR が閾値に届いた瞬間に曲がり始めます．届かなければ範囲の終わりで曲がり始めます．</li>
+  <li>閾値は「正しい曲がり始めの位置で見える FL + FR」です．前のオフセットの調整分に合わせて，閾値 = 400 + 4.5 × 前の調整分 で計算します(500mm/s で 373)．FL + FR は 1mm 近づくごとに約 4.5 増えます．</li>
+  <li>結果はイベント <code>FRONT_TRIG</code>(ずれ・その時の値・センサーで決まったか)に残ります．</li>
+</ul>
+<p>前の壁の見え方は機体の状態で変わります．2026-10-10 の夕方から FR が約2倍に読めるようになり，曲がり始めが範囲の手前の端に張り付くようになりました．最短走行では今はこの補正を切っています(4.3)．</p>
+
+<details class="code"><summary><span class="lbl">コード</span><span>前壁補正(スラロームの曲がり始め)</span><span class="file">Core/Src/app/search_run.c</span></summary><pre><code class="language-c">static bool WaitSlalomStartV(float start, bool front_wall, float v, float accel, float ref_sum) {
+    if (!SLALOM_FRONT_ENABLE || !front_wall) {
+        StartStraightToV(start, v, v, accel);
+        return WaitTargetDistance(start);                  // 距離で決めた所で曲がり始める
+    }
+    float lo = start - SLALOM_FRONT_WINDOW_MM;
+    float hi = start + SLALOM_FRONT_WINDOW_MM;
+    StartStraightToV(hi, v, v, accel); // 範囲の終わりまで同じ速さで進めておく
+    if (!WaitTargetDistance(lo)) return false;
+    bool by_sensor = false;
+    uint32_t sum = 0;
+    while (App_GetTargetDistance() &lt; hi) {
+        CheckFailSafe();
+        PollLog();
+        sum = (uint32_t)ad_fl + ad_fr;
+        if ((float)sum &gt;= ref_sum) { by_sensor = true; break; }   // 前の壁の値が届いた瞬間に曲がり始める
+        ...(打ち切り)
+    }
+    Ev(LOG_EV_FRONT_TRIG, App_GetTargetDistance() - start, (float)sum, by_sensor ? 1.0f : 0.0f, 0.0f, 0.0f);
+    return true;
+}</code></pre></details>
+
+<h3 id="s7-4"><span class="num">7.4</span>尻当てで基準を取り直す</h3>
+<ul>
+  <li>後ろの壁へ 100mm/s で 1.2 秒下がって押し当て，機体を壁にそろえます．その間は向きと位置の補正を止め，壁にそろう動きを打ち消さないようにします．</li>
+  <li>押し当てる間は車輪が止まって速さの偏差が残るので，PI の出力を ±4V に絞ります．上限なしでは 5V 近くまで上がり，電池が 6.8V まで下がって電圧低下で止まりました．押し当ての始めには積分も捨てます．直前の旋回で溜まった積分で，片側の車輪だけが押していたためです．</li>
+  <li>制御を一度無効にしてから有効にし直すと，目標の距離が 0，目標の向きが今の向きになります．そこから 40mm 進んで区画の真ん中に止まります．</li>
+</ul>
+
+<details class="code"><summary><span class="lbl">コード</span><span>尻当て</span><span class="file">Core/Src/app/search_run.c</span></summary><pre><code class="language-c">static bool SetPosition(DrivePos *dp) {
+    Ev(LOG_EV_SETPOS, 0.0f, ...);
+    App_SetWallControl(false);
+    App_SetWallPush(true);                         // 向きと位置の補正を止め、PI の出力を ±4V に
+    App_SetTargetVelocity(-SEARCH_SETPOS_BACK_V_MM_S);   // 100mm/s で下がる
+    DelayWatching(SEARCH_SETPOS_BACK_MS);          // 1200ms(真ん中から壁まで約 40mm．残りは押し当てる)
+    App_SetTargetVelocity(0.0f);
+    App_ControlLoop_SetEnabled(false);
+    App_SetWallPush(false);
+    DelayWatching(SEARCH_SETPOS_SETTLE_MS);        // 100ms
+    App_ControlLoop_SetEnabled(true);              // ここ(壁に当たった所)が目標の距離0、今の向きが目標の向き
+    dp-&gt;ref_mm = SEARCH_SETPOS_FRONT_MM;           // 40mm 進んで真ん中で止まる
+    StartStraightTo(dp-&gt;ref_mm, 0.0f);
+    if (!WaitMotionDone()) return false;
+    dp-&gt;at_center = true;
+    Ev(LOG_EV_SETPOS, 1.0f, ...);
+    return true;
+}</code></pre></details>
+</section>
+
+<section class="chapter">
+<h2 id="ch8"><span class="num">8</span>感じる・選ぶ・残す・止める</h2>
+<div class="axis" aria-hidden="true"><span>考える</span><span class="bar"><span class="span" style="left:74%;width:26%"></span></span><span>動かす</span></div>
+<p class="chapter-lead">センサーの読み方，モードの選び方，ログの残し方，止め方です．ほかのすべての機能の土台になります．</p>
+
+<h3 id="s8-1"><span class="num">8.1</span>壁センサー</h3>
+<ul>
+  <li>発光を消した値と点けた値の<strong>差</strong>を使います．外の光(照明や日光)の分が引かれて消えます．</li>
+  <li>4つの発光は1つずつ点けます．同時に点けると隣のセンサーの光を拾うためです．点けて 50µs 待って読み，消してから次へ進みます．</li>
+  <li>待ちは TIM6 のカウンタ(1µs で数える)で測ります．割り込みの中では SysTick が進まないので，<code>HAL_Delay</code> は使えません．</li>
+  <li>ADC は不連続モードで，読むたびに次のチャネルへ1つ進みます(R → FR → FL → L → 電池)．順を1つでも飛ばすと次から別のセンサーにずれるので，消灯の値を読むときも5つ全部を読み，1周の最後に必ず電池を読みます．</li>
+  <li>値は mm に直さず，AD の値のまま使います．しきい値と基準からのずれだけで足りるためです．</li>
+</ul>
+
+<details class="code"><summary><span class="lbl">コード</span><span>壁センサーを1つずつ点けて読む</span><span class="file">Core/Src/interface/sensor.c</span></summary><pre><code class="language-c">// TIM6は Prescaler=84-1 で 84MHz/84=1MHz、つまり1カウント=1us
+static void tim6_wait_us(uint32_t us) {
+  uint16_t start = __HAL_TIM_GET_COUNTER(&amp;htim6);
+  while ((uint16_t)(__HAL_TIM_GET_COUNTER(&amp;htim6) - start) &lt; us);
+}
+
+// 事前設定済みのrank(1→2→3→4→5→wrap→1…)を1つだけ進めて変換値を取得
+static uint16_t adc_next(void) {
+  HAL_ADC_Start(&amp;hadc1);
+  if (HAL_ADC_PollForConversion(&amp;hadc1, ADC_TIMEOUT_MS) != HAL_OK) {
+    return 0;
+  }
+  return HAL_ADC_GetValue(&amp;hadc1);
+}
+
+void Sensor_ReadAll(void) {
+  uint16_t r_on, fr_on, fl_on, l_on, r_off, fr_off, fl_off, l_off;
+
+  // --- 1. 全LED消灯でOFF値を取得 (rank1..5: R, FR, FL, L, Vbat の順) ---
+  HAL_GPIO_WritePin(IR_R_GPIO_Port,  IR_R_Pin,  GPIO_PIN_RESET);
+  ...(FR，FL，L も消す)
+  tim6_wait_us(IR_SETTLE_US);
+
+  r_off  = adc_next(); // rank1
+  fr_off = adc_next(); // rank2
+  fl_off = adc_next(); // rank3
+  l_off  = adc_next(); // rank4
+  vabt   = adc_next(); // rank5 → 次はwrapしてrank1に戻る
+
+  // --- 2. R ---
+  HAL_GPIO_WritePin(IR_R_GPIO_Port, IR_R_Pin, GPIO_PIN_SET);
+  tim6_wait_us(IR_SETTLE_US);
+  r_on = adc_next(); // rank1
+  HAL_GPIO_WritePin(IR_R_GPIO_Port, IR_R_Pin, GPIO_PIN_RESET);
+  ...(3. FR，4. FL，5. L も同じ)
+
+  uint16_t vabt2 = adc_next(); // rank5
+  vabt = (uint16_t)(((uint32_t)vabt + vabt2) / 2); // 簡易平均でノイズ低減
+
+  // --- 6. 差分計算（アンダーフロー防止） ---
+  ad_r  = (r_on  &gt; r_off ) ? (r_on  - r_off ) : 0;
+  ...
+}</code></pre></details>
+
+<h3 id="s8-2"><span class="num">8.2</span>エンコーダとジャイロ</h3>
+<ul>
+  <li>エンコーダは 16bit のカウンタの差を使います．<code>uint16_t</code> どうしの引き算を <code>int16_t</code> にすると，65535 → 0 と回り込んでも正しい差になります．1.5m/s でも 1ms の差は約 1,060 パルスで，±32,767 に十分収まります．</li>
+  <li>差は読むと消える「一度きり」の値なので，割り込みだけが読みます．モード選択はカウンタの値を直接読んで，自分で差を取ります．</li>
+  <li>ジャイロのゼロ点は，起動時に止めたまま 1,000 回読んで求め，さらに走り出す直前(手を離してからの 1 秒の間)に 0.5 秒測り直します．起動時の値だけでは −3〜−5.6°/s ずれていて，向きの制御が機体を曲げていたためです．SPI は割り込みだけが使うので，測り直しは割り込みの中で足し込んでもらいます．</li>
+</ul>
+
+<details class="code"><summary><span class="lbl">コード</span><span>16bit のカウンタの差</span><span class="file">Core/Src/interface/encoder.c</span></summary><pre><code class="language-c">static uint16_t s_last_l = 0;
+static uint16_t s_last_r = 0;
+
+void Encoder_SyncDelta(void) {
+    s_last_l = __HAL_TIM_GET_COUNTER(&amp;htim4);
+    s_last_r = __HAL_TIM_GET_COUNTER(&amp;htim8);
+}
+
+int16_t Encoder_GetDeltaL(void) {
+    uint16_t now = __HAL_TIM_GET_COUNTER(&amp;htim4);
+    int16_t delta = (int16_t)(now - s_last_l); // 16bitラップアラウンドを利用した差分計算
+    s_last_l = now;
+    return delta;
+}
+
+uint16_t Encoder_GetCountR(void) {
+    return (uint16_t)__HAL_TIM_GET_COUNTER(&amp;htim8);
+}</code></pre></details>
+<details class="code"><summary><span class="lbl">コード</span><span>ジャイロのゼロ点を割り込みの中で測り直す</span><span class="file">Core/Src/app/control_loop.c</span></summary><pre><code class="language-c">float App_RecalibrateGyroZ(uint32_t ms) {               // メイン
+    uint32_t ticks = (uint32_t)((float)ms / (CONTROL_DT_S * 1000.0f));
+    if (ticks == 0) ticks = 1;
+    s_gyro_cal_sum = 0.0f;
+    s_gyro_cal_count = 0;
+    s_gyro_cal_ticks_left = ticks; // 最後に書く(ここからISRが足し込み始める)
+    uint32_t t0 = HAL_GetTick();
+    while (s_gyro_cal_ticks_left &gt; 0) {
+        if (HAL_GetTick() - t0 &gt; ms * 2u + 100u) { s_gyro_cal_ticks_left = 0; break; } // 割り込みが動いていない
+        HAL_Delay(1);
+    }
+    return s_gyro_offset.z;
+}
+
+    // App_ControlTick の中(割り込み)
+    s_gyro_raw = ICM_ReadGyro();
+    if (s_gyro_cal_ticks_left &gt; 0) {
+        s_gyro_cal_sum += (float)s_gyro_raw.z;
+        s_gyro_cal_count++;
+        if (--s_gyro_cal_ticks_left == 0) {
+            s_gyro_offset.z = s_gyro_cal_sum / (float)s_gyro_cal_count;
+        }
+    }</code></pre></details>
+
+<h3 id="s8-3"><span class="num">8.3</span>モードを選ぶ</h3>
+<ul>
+  <li>右のタイヤを 1/4 周回すと1つ送り，ボタンで決めます．モードはシフトレジスタの LED の2つの組で，値は LED の棒グラフで出します．</li>
+  <li>走り出しは，前左のセンサーに手をかざして離します(FL が 350 を超えて 50ms 続き，下がったら)．ボタンを押すと機体が動いて置いた位置がずれるので，触れずに始めるためです．</li>
+  <li>一番上の階層は RUN(探索・最短走行・ログ取り・AUTO)，TEST(試験のモード)，SD と，よく使うログ取りへの近道です．</li>
+</ul>
+
+<details class="code"><summary><span class="lbl">コード</span><span>右タイヤを回して選び，ボタンで決める</span><span class="file">Core/Src/app/mode_ui.c</span></summary><pre><code class="language-c">// 右エンコーダの回転で 0〜count-1 を送り(start から始める)、ボタンで確定した番号を返す。
+static uint8_t SelectIndex(uint8_t count, uint8_t start) {
+    uint8_t index = start;
+    float accumulated = 0.0f;
+    uint16_t last = Encoder_GetCountR(); // ここから数える
+    ShowItem(index);
+    while (1) {
+        if (Button_IsPressed()) {
+            HAL_Delay(20);
+            if (Button_IsPressed()) break;          // 20ms 後も押されていたら決定
+        }
+        uint16_t now = Encoder_GetCountR();
+        int16_t delta_r = (int16_t)(now - last);   // 16bit の折り返しを使った差
+        last = now;
+        accumulated += (float)delta_r;
+        while (accumulated &gt;= MODE_SELECT_PULSES_PER_STEP) { ...(1つ進めて表示) }
+        while (accumulated &lt;= -MODE_SELECT_PULSES_PER_STEP) { ...(1つ戻して表示) }
+        HAL_Delay(10);
+    }
+    WaitButtonRelease();   // 決定のボタンを離すまで待つ(次の画面が押されたままのボタンを拾わないように)
+    return index;
+}</code></pre></details>
+
+<h3 id="s8-4"><span class="num">8.4</span>ログ: 走りながら SD へ流す</h3>
+<ul>
+  <li>列は「名前と変数の番地」の組で登録し，割り込みが1行ごとに値を写します．ロガーは中身の意味を知りません．</li>
+  <li>試験のモードは RAM(48KB)に貯めて，走った後に1つのファイルにします．</li>
+  <li>探索と最短走行は走りながら流します．24KB のブロック2つを交互に使い，割り込みが片方に行を足し，いっぱいになったらもう片方へ移ります．メインはいっぱいのブロックを SD へ送ります(図13)．34 列・5ms なら1ブロックは 180 行で，約 0.9 秒分です．</li>
+  <li>SD への書き込みは FatFs を通さず，カードのセクタへ直接 DMA で書きます．ファイルを先に 32MB まで伸ばして場所を確保し，FatFs の高速シークの表から「ファイルの中の位置 → カードのセクタ」を計算します．メインは待ちのループの中で状態を進めるだけで，待ちません．</li>
+  <li>書き込みにかかる時間は平均 16〜30ms，最大 234ms(実測)で，1ブロックの 0.9 秒より十分短いので行は欠けません．</li>
+  <li>「境界で壁を読んだ」「スラロームを始めた」のような出来事は，イベントとして <code>ev</code> の列に入れます．番号と中身の名前は <code>log_event.h</code> の1か所で決め，PC の道具もこのファイルを読みます．</li>
+</ul>
+
+<figure class="fig">
+<div class="fig-box wide">
+<svg viewBox="0 0 880 260" role="img" aria-label="ログのダブルバッファ">
+  <defs>
+    <marker id="ah13" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="fill-dim"/></marker>
+  </defs>
+  <rect x="12" y="70" width="150" height="110" rx="10" class="box-move"/>
+  <text x="87" y="110" text-anchor="middle" class="t-m">割り込み</text>
+  <text x="87" y="132" text-anchor="middle" class="t-s">5ms ごとに1行</text>
+  <text x="87" y="152" text-anchor="middle" class="t-s t-dim">34 列 × 4 バイト</text>
+  <text x="395" y="28" text-anchor="middle" class="t-s t-dim">24KB のブロック2つ(1つ 180 行 ≒ 0.9 秒)</text>
+  <rect x="230" y="40" width="330" height="70" rx="10" class="box-think"/>
+  <text x="246" y="66" class="t-m">ブロック 0</text>
+  <text x="246" y="90" class="t-s">書いている(1行ずつ足す)</text>
+  <rect x="230" y="140" width="330" height="70" rx="10" class="box-app"/>
+  <text x="246" y="166" class="t-m">ブロック 1</text>
+  <text x="246" y="190" class="t-s">いっぱい → メインが SD へ送る</text>
+  <path d="M162,105 L228,80" class="ln" marker-end="url(#ah13)"/>
+  <path d="M162,145 L228,170" class="ln-dash" marker-end="url(#ah13)"/>
+  <text x="168" y="200" class="t-s t-dim">次はこちら</text>
+  <text x="750" y="28" text-anchor="middle" class="t-s t-dim">SD のファイル(先に 32MB 確保)</text>
+  <rect x="640" y="40" width="220" height="28" rx="5" class="box"/>
+  <text x="750" y="59" text-anchor="middle" class="t-s">見出し 512 バイト(列名)</text>
+  <rect x="640" y="72" width="220" height="40" rx="5" class="box"/>
+  <text x="750" y="97" text-anchor="middle" class="t-s t-mono">YBLK 0</text>
+  <rect x="640" y="116" width="220" height="40" rx="5" class="box"/>
+  <text x="750" y="141" text-anchor="middle" class="t-s t-mono">YBLK 1</text>
+  <rect x="640" y="160" width="220" height="40" rx="5" class="box-plain"/>
+  <text x="750" y="185" text-anchor="middle" class="t-s t-dim">…</text>
+  <path d="M560,170 L638,140" class="ln" marker-end="url(#ah13)"/>
+  <text x="598" y="182" text-anchor="middle" class="t-s t-dim">DMA</text>
+  <text x="20" y="246" class="t-s t-dim">送っている最中のブロックには割り込みは書かない．両方いっぱいなら，その行は捨てて数える(待たない)．</text>
+</svg>
+</div>
+<figcaption><b>図13</b>走りながら流すログ．割り込みは行を足すだけ，メインはいっぱいのブロックを DMA で送るだけで，どちらも待たない．</figcaption>
+</figure>
+
+<details class="code"><summary><span class="lbl">コード</span><span>割り込みが1行を写す</span><span class="file">Core/Src/app/logger.c</span></summary><pre><code class="language-c">void Logger_Sample(void) {               // 割り込みから 1ms ごと
+    if (s_state != LOGGER_RECORDING) return;
+    uint32_t tick = s_tick_count++;
+    if (tick % s_decimation != 0) return;   // 間引き
+    s_time_s = (float)tick * CONTROL_DT_S;
+    TakeEvent();                            // イベントを1つ取り出して ev〜ev_e 列へ
+    if (s_stream) { SampleStream(); return; }
+    if (s_sample_count &gt;= s_max_samples) { s_full = true; s_state = LOGGER_STOPPED; return; }
+    float *row = &amp;s_buffer[s_sample_count * s_field_count];
+    for (uint32_t i = 0; i &lt; s_field_count; i++) row[i] = *s_fields[i].value;
+    s_sample_count++;
+}</code></pre></details>
+<details class="code"><summary><span class="lbl">コード</span><span>ダブルバッファと SD への送り出し</span><span class="file">Core/Src/app/logger.c</span></summary><pre><code class="language-c">// 流す方式の1行(ISR)
+static void SampleStream(void) {
+    uint8_t a = s_blk_active;
+    if (s_blk_full[a]) {
+        uint8_t o = (uint8_t)(a ^ 1u);
+        if (s_blk_full[o]) { // 両方いっぱい(SD が追いついていない)
+            s_stream_dropped++;
+            return;
+        }
+        s_blk_rows[o] = 0;
+        s_blk_active = o;
+        a = o;
+    }
+    float *row = BlockBase(a) + STREAM_BLOCK_HEAD + s_blk_rows[a] * s_field_count;
+    for (uint32_t i = 0; i &lt; s_field_count; i++) row[i] = *s_fields[i].value;
+    if (++s_blk_rows[a] &gt;= s_blk_max_rows) s_blk_full[a] = true;
+}
+
+void Logger_StreamPoll(void) {   // メインの待ちのループから何度も
+    if (!s_stream) return;
+    if (s_writing &gt;= 0) {                                   // 送っている最中: 終わったかを見る
+        uint32_t now = HAL_GetTick();
+        if (now == s_last_poll_ms) return;                   // カードへの問い合わせは 1ms に1回まで
+        s_last_poll_ms = now;
+        int r = SDCard_StreamPoll();
+        if (r == 1) return;
+        if (r &lt; 0) { s_stream_failed = true; s_writing = -1; return; }
+        s_blk_full[s_writing] = false;                       // このブロックはまた ISR が使える
+        ...(かかった時間の統計)
+        s_blk_seq++;
+        s_next_write = (uint8_t)(s_writing ^ 1);
+        s_writing = -1;
+    }
+    if (s_stream_failed) return;
+    uint8_t b = s_next_write;                                // 次のブロックがいっぱいなら送り出す
+    if (!s_blk_full[b]) return;
+    uint32_t offset = LOG_BIN_HEADER_BYTES + s_blk_seq * STREAM_BLOCK_BYTES;
+    ...(確保した領域を超えたら失敗)
+    uint32_t *head = (uint32_t *)BlockBase(b);
+    head[0] = STREAM_BLOCK_MAGIC;   // "YBLK"
+    head[1] = s_blk_seq;
+    head[2] = s_blk_rows[b];
+    head[3] = s_field_count;
+    if (SDCard_StreamWrite(offset, head, STREAM_BLOCK_BYTES)) { s_writing = (int8_t)b; ... }
+}</code></pre></details>
+<details class="code"><summary><span class="lbl">コード</span><span>ファイルの場所を先に確保し，位置からセクタを求める</span><span class="file">Core/Src/interface/sdcard.c</span></summary><pre><code class="language-c">bool SDCard_StreamOpen(const char *dir, const char *prefix, const char *ext, uint32_t reserve, ...) {
+    ...
+    FRESULT res = f_lseek(&amp;s_file, reserve);          // 先に伸ばして領域を確保する
+    if (res != FR_OK || f_size(&amp;s_file) != reserve || f_sync(&amp;s_file) != FR_OK) { ... }
+    s_clmt[0] = STREAM_CLMT_ITEMS;                    // クラスタの対応表を作る
+    s_file.cltbl = s_clmt;
+    res = f_lseek(&amp;s_file, CREATE_LINKMAP);
+    ...
+}
+
+// ファイルの中の位置 off(セクタ境界)の、カードのセクタ番号と、そこから連続しているセクタ数
+static bool OffsetToSector(uint32_t off, uint32_t *sector, uint32_t *contig) {
+    FATFS *fs = s_file.obj.fs;
+    uint32_t clsz = (uint32_t)fs-&gt;csize * 512u;
+    uint32_t cl = off / clsz;             // 何番目のクラスタか
+    uint32_t in_cl = (off % clsz) / 512u; // クラスタの中の何番目のセクタか
+    const DWORD *t = &amp;s_clmt[1];          // (クラスタ数, 始まりのクラスタ) の組の並び。0 で終わり
+    while (t[0] != 0) {
+        if (cl &lt; t[0]) {
+            uint32_t clst = t[1] + cl;
+            *sector = fs-&gt;database + (clst - 2u) * fs-&gt;csize + in_cl;
+            *contig = (t[0] - cl) * fs-&gt;csize - in_cl;
+            return true;
+        }
+        cl -= t[0];
+        t += 2;
+    }
+    return false;
+}</code></pre></details>
+<details class="code"><summary><span class="lbl">コード</span><span>待たない書き込みの状態機械</span><span class="file">Core/Src/interface/sdcard.c</span></summary><pre><code class="language-c">int SDCard_StreamPoll(void) {
+    switch (s_stream_state) {
+        case STREAM_DMA:
+            if (HAL_SD_GetState(&amp;hsd) != HAL_SD_STATE_READY) return 1; // まだ送っている
+            if (HAL_SD_GetError(&amp;hsd) != HAL_SD_ERROR_NONE) { ...; return -1; }
+            s_stream_buf += s_stream_run * 512u;
+            s_stream_off += s_stream_run * 512u;
+            s_stream_left -= s_stream_run * 512u;
+            s_stream_state = STREAM_WAIT; // カードが書き終わる(PROGRAMMING → TRANSFER)のを待つ
+            return 1;
+        case STREAM_WAIT:
+            if (HAL_SD_GetCardState(&amp;hsd) != HAL_SD_CARD_TRANSFER) return 1; // カードが書いている
+            if (s_stream_left == 0) { s_stream_state = STREAM_IDLE; return 0; }
+            StreamStartRun();      // 次の連続した所の DMA を始める(HAL_SD_WriteBlocks_DMA)
+            return (s_stream_state == STREAM_ERROR) ? -1 : 1;
+        case STREAM_IDLE:
+            return 0;
+        ...
+    }
+}</code></pre></details>
+
+<h3 id="s8-5"><span class="num">8.5</span>止める</h3>
+<ul>
+  <li><strong>フェイルセーフ</strong>: 電池の電圧が 7.0V 未満で 500ms，車輪の速さの偏差が 500mm/s を超えて 100ms，角速度が 1,500°/s を超えて 10ms 続いたら止めます．一瞬のことでは止まりません．一度止めたら戻らず(ラッチ)，割り込みが毎 tick モーターを止め直すので，メインがうっかり有効にしても止まったままです．AUTO の間だけは電圧低下では止めません．</li>
+  <li><strong>HardFault</strong>: モーターを止め，止まった命令の場所と原因のレジスタを CCMRAM に残してから，自分でリセットします．CCMRAM は起動の処理がゼロにしないので，次の起動で読めます．起動のたびに，リセットの原因と一緒に UART とログに出します．</li>
+</ul>
+
+<details class="code"><summary><span class="lbl">コード</span><span>続けて成り立ったら止め，止まったままにする</span><span class="file">Core/Src/app/failsafe.c</span></summary><pre><code class="language-c">// 条件が成立している間カウントを進め、limit_msに達したらtrueを返す。
+static bool Persist(uint16_t *counter_ms, bool cond, uint16_t limit_ms) {
+    if (!cond) { *counter_ms = 0; return false; }
+    if (*counter_ms &lt; limit_ms) (*counter_ms)++;
+    return *counter_ms &gt;= limit_ms;
+}
+
+void FailSafe_Update(const FailSafeInput *in) {      // 割り込みから 1ms ごと
+    // --- バッテリー電圧: IIRで平滑化してから判定 ---
+    if (!s_vbat_initialized) { s_vbat_filtered = in-&gt;battery_v; s_vbat_initialized = true; }
+    else s_vbat_filtered += BATTERY_IIR_ALPHA * (in-&gt;battery_v - s_vbat_filtered);
+
+    if (s_cause != FAILSAFE_NONE) return; // ラッチ済み
+
+    bool low_voltage = s_low_voltage_enabled &amp;&amp; (s_vbat_filtered &lt; FAILSAFE_LOW_VOLTAGE_V);
+    if (Persist(&amp;s_low_voltage_ms, low_voltage, FAILSAFE_LOW_VOLTAGE_MS)) { FailSafe_Trip(...); return; }
+    ...(速度の偏差，角速度も同じ形)
+}</code></pre></details>
+<details class="code"><summary><span class="lbl">コード</span><span>HardFault で記録へ飛ぶ</span><span class="file">Core/Src/stm32f4xx_it.c</span></summary><pre><code class="language-c">void HardFault_Handler(void)
+{
+  /* USER CODE BEGIN HardFault_IRQn 0 */
+  __asm volatile(
+      "mov r0, sp\n"
+      "mov r1, lr\n"
+      "b FaultDiag_HardFault\n");
+  /* USER CODE END HardFault_IRQn 0 */
+  ...
+}</code></pre></details>
+</section>
+
+<section class="chapter">
+<h2 id="ch9"><span class="num">9</span>開発を支える仕組み</h2>
+<p class="chapter-lead">値を1か所にそろえる，同じコードを PC で動かす，走らせたログで値とモデルを直す，の3つで開発を回しています(図12)．</p>
+
+<figure class="fig">
+<div class="fig-box wide">
+<svg viewBox="0 0 880 300" role="img" aria-label="開発の流れ">
+  <defs>
+    <marker id="ah12" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="fill-dim"/></marker>
+  </defs>
+  <rect x="40" y="40" width="230" height="62" rx="10" class="box-think"/>
+  <text x="155" y="66" text-anchor="middle" class="t-m">params.h とコード</text>
+  <text x="155" y="88" text-anchor="middle" class="t-s t-dim">値は params.h，式は logic</text>
+  <rect x="325" y="40" width="230" height="62" rx="10" class="box-app"/>
+  <text x="440" y="66" text-anchor="middle" class="t-m">PC で試す</text>
+  <text x="440" y="88" text-anchor="middle" class="t-s t-dim">maze_sim・plant_sim・turn_sim</text>
+  <rect x="610" y="40" width="230" height="62" rx="10" class="box-move"/>
+  <text x="725" y="66" text-anchor="middle" class="t-m">機体で走る</text>
+  <text x="725" y="88" text-anchor="middle" class="t-s t-dim">CubeIDE でビルドして書き込む</text>
+  <rect x="610" y="200" width="230" height="62" rx="10" class="box-move"/>
+  <text x="725" y="226" text-anchor="middle" class="t-m">SD のログ</text>
+  <text x="725" y="248" text-anchor="middle" class="t-s t-dim">5ms ごと 34 列 + イベント</text>
+  <rect x="325" y="200" width="230" height="62" rx="10" class="box-app"/>
+  <text x="440" y="226" text-anchor="middle" class="t-m">取り込んで見る</text>
+  <text x="440" y="248" text-anchor="middle" class="t-s t-dim t-mono">sd_import.py，log_viewer</text>
+  <rect x="40" y="200" width="230" height="62" rx="10" class="box-think"/>
+  <text x="155" y="226" text-anchor="middle" class="t-m">モデルと値を直す</text>
+  <text x="155" y="248" text-anchor="middle" class="t-s t-dim">I 項，最小二乗，MATLAB</text>
+  <path d="M270,71 H323" class="ln" marker-end="url(#ah12)"/>
+  <path d="M555,71 H608" class="ln" marker-end="url(#ah12)"/>
+  <path d="M725,102 V198" class="ln" marker-end="url(#ah12)"/>
+  <path d="M610,231 H557" class="ln" marker-end="url(#ah12)"/>
+  <path d="M325,231 H272" class="ln" marker-end="url(#ah12)"/>
+  <path d="M155,200 V104" class="ln" marker-end="url(#ah12)"/>
+  <text x="440" y="156" text-anchor="middle" class="t-m t-dim">走らせたログで，値とモデルを直す</text>
+</svg>
+</div>
+<figcaption><b>図12</b>値とコードを PC で試してから機体で走らせ，ログで値とモデルを直す．</figcaption>
+</figure>
+
+<h3 id="s9-1"><span class="num">9.1</span>値は params.h に集める</h3>
+<ul>
+  <li>ゲイン・寸法・しきい値・選べる速さの表など，数値は <code>Core/Inc/params.h</code>(557 行)に集め，式は logic 層に置きます．</li>
+  <li>値を変えた理由は，<code>params.h</code> のコメントに積み重ねています(例: トレッドを 57.90 ÷ 0.912 にした理由)．PC の道具も同じ <code>params.h</code> を読むので，値を変えれば機体とシミュレータが同じ値で動きます．</li>
+</ul>
+
+<h3 id="s9-2"><span class="num">9.2</span>同じコードを PC で動かす</h3>
+<div class="tbl">
+<table>
+  <thead><tr><th>道具</th><th>中身</th><th>機体のコードとの関係</th></tr></thead>
+  <tbody>
+    <tr><td>maze_sim</td><td>迷路の判断を区画の単位で動かす．大会の迷路(2020〜2025 年の公式の迷路図から取り込んだ 92 枚)をまとめて試せる．CLI と pygame の画面</td><td>logic 層の迷路の部分をそのままコンパイルする．探索の時間の見積もりは実機と −0.3〜+1.7%</td></tr>
+    <tr><td>plant_sim</td><td>機体の物理(車輪，回転の2慣性系，滑り，壁センサーの光線，壁との当たり)を作り，ファームウェアをそのまま走らせる．MATLAB の画面</td><td>app 層と logic 層を全部そのままコンパイルし，interface 層だけ差し替える．実機と同じ形式のログができる</td></tr>
+    <tr><td>turn_sim</td><td>スラローム1回を細かく計算し，SLALOM の試験のログで滑りの K，C を合わせる(MATLAB)</td><td>計算を MATLAB に書き写したもの．<code>params.h</code> を読む</td></tr>
+  </tbody>
+</table>
+</div>
+<ul>
+  <li>plant_sim の時計は仮想です．ファームウェアが <code>HAL_GetTick</code> を呼ぶたびに少し進め，1ms の境目をまたいだら，その場で割り込みの処理を呼びます．ファームウェアのソースは1行も変えません．</li>
+  <li>これができるのは，app 層と logic 層が HAL のうち <code>HAL_GetTick</code>，<code>HAL_Delay</code>，<code>printf</code> しか使っていなかったからです(10.1)．</li>
+  <li>PC の gcc でのビルドは，機体のビルドの確かめにはなりません(コンパイラと最適化が違うため)．</li>
+</ul>
+
+<h3 id="s9-3"><span class="num">9.3</span>ログからモデルを作る</h3>
+<p>制御が思っている機体(FF の係数，寸法，滑り)も，plant_sim の本当の機体も，ログから決めました．</p>
+<div class="tbl">
+<table>
+  <thead><tr><th>何を</th><th>どのログのどこ</th><th>読み取ったこと</th><th>式と値</th></tr></thead>
+  <tbody>
+    <tr><td>FF の係数</td><td>床の上の定常走行(200・300mm/s)と，台形(±2,000mm/s²)の加速・減速</td><td>巡航の電圧，加速中と減速中の電圧</td><td>FRIC と GAIN は2点の直線，ACC は加速と減速の平均(摩擦の見積もりの誤差が打ち消される)</td></tr>
+    <tr><td>トレッド</td><td>超信地旋回の試験の，角速度が一定の所</td><td>ジャイロ ÷ 車輪から計算した角速度 = 0.912</td><td>57.90 ÷ 0.912 = 63.50mm．直径を直した分も掛けて 64.75mm</td></tr>
+    <tr><td>タイヤの直径</td><td>1,080mm の直進(300・800mm/s)</td><td>どちらも約 2% 行き過ぎた．速さによらない</td><td>滑りではなく換算のずれ．23.35 × 1102 ÷ 1080.8 = 23.81mm</td></tr>
+    <tr><td>回転の FF</td><td>探索のスラローム(600mm/s)</td><td>回る速さを変えるたびに遅れ，最後に行き過ぎる</td><td>回転の加速度の分を 1.5 倍</td></tr>
+    <tr><td>小回りのずれ</td><td>探索と最短走行の壁切れ補正・前壁補正(154 回)</td><td>小回り1回で出口の向きに約 10mm 遅れ，外へ約 6mm ずれる(500mm/s)</td><td>7 個の未知数の最小二乗 → 滑り K = 0.0219 と，速さによらない遅れ 7.5mm</td></tr>
+    <tr><td>壁センサー(plant_sim)</td><td>区画の真ん中で 360° ずつ回る探索(17 区画)</td><td>距離の累乗の形では近い所が合わない．当たる角度が効く</td><td>AD = b + k·e<sup>−d/λ</sup>·cos<sup>m</sup>φ</td></tr>
+    <tr><td>回転の応答(plant_sim)</td><td>全面探索 2本のスラローム</td><td>車輪は目標どおりなのに機体が遅れ，揺れる</td><td>回転の2慣性系(回転の重さは並進の 1.59 倍，タイヤのたわみ 約 11Hz)</td></tr>
+  </tbody>
+</table>
+</div>
+<p>分かっていないことも残っています．スリップ以外の遅れ(7.5mm)の原因，滑りの時定数 C(今のログでは決まらない)，横のセンサーの傾き(探索のログからの見積もり 7.8 AD/mm と，plant_sim のモデルの 4.5 AD/mm が合わない)などです．</p>
+
+<h3 id="s9-4"><span class="num">9.4</span>記録を残す</h3>
+<ul>
+  <li>作業ごとに <code>development_log.md</code> の開発日記へ書き足しています．やったこと，理由，結果(確かめたか，未確認か)，次，の形です．</li>
+  <li>ログの頭に，モード・選んだ速さ・リセットの原因などをイベントで残すので，ログだけで「何をどの設定で走らせたか」が分かります．</li>
+  <li>走らせたログは SD カードから <code>tools/sd_import.py</code> で取り込み，<code>tools/log_viewer.py</code> や MATLAB で見ます．</li>
+</ul>
+</section>
+
+<section class="chapter">
+<h2 id="ch10"><span class="num">10</span>再利用できる知識</h2>
+<p class="chapter-lead">yuho で使った考え方のうち，ほかの機体でも使えそうなものをまとめます．</p>
+
+<h3 id="s10-1"><span class="num">10.1</span>計算とハードを分ける</h3>
+<p>副作用のない計算を logic 層に集め，logic は HAL も interface も呼ばないようにしました．状態は呼ぶ側が持つ構造体に入れ，関数は引数で受け取ります．こうしておくと，同じソースを PC でコンパイルして，迷路の判断や機体の動きをシミュレーションできます．前の機体では，割り込みの中で壁の制御まで計算し，グローバル変数の状態を待つ作りだったので，一部だけを取り出して試せませんでした．</p>
+
+<h3 id="s10-2"><span class="num">10.2</span>割り込みと値を共有するときの決まり</h3>
+<ul>
+  <li>1つの変数を書くのは，できるだけ片方だけにする．</li>
+  <li>いくつかの値を渡すときは，値を全部書いてから最後に印(フラグか通し番号)を書く．読む側は印を見てから値を読む．</li>
+  <li>割り込みに書き換えてほしいときは，頼みのフラグを立てて待つ．</li>
+  <li>割り込みを止めるときは PRIMASK を保存して戻す．<code>__enable_irq</code> で勝手に戻さない．</li>
+  <li>割り込みの中では待たない．書けなければ捨てて数える．</li>
+  <li>割り込みが書いてメインが何度も読む変数は <code>volatile</code> にする．</li>
+</ul>
+
+<h3 id="s10-3"><span class="num">10.3</span>電圧で考え，I 項を目盛りにする</h3>
+<p>モーターへの出力を電圧で考え，最後に電池の電圧で割ると，電池が減っても同じ効き方になり，FF の各項に物理の意味が付きます．FF を目標だけから作ると，定常の I 項が FF の誤差そのものになり，ログを見るだけで「どの項がどれだけ足りないか」が読めます(6.4)．</p>
+
+<h3 id="s10-4"><span class="num">10.4</span>目標は積分して戻さない</h3>
+<p>目標の距離と目標の向きを，制御を有効にした時点からの積分で持ち，動きごとに 0 に戻さないと，1回ごとの小さなずれが積み重なりません．区画の境界も「目標の距離の絶対値」で表すと，計算の間に進んだ分が自然に引かれます(1.4)．</p>
+
+<h3 id="s10-5"><span class="num">10.5</span>減速度を毎 tick 計算し直す</h3>
+<p>台形の減速を固定の減速度にすると，1ms の刻みの誤差で終点がずれます．残りの距離からちょうど止まる減速度を毎回計算すれば，終点にぴったり着きます．上限(指定の 1.5 倍)は，計算が暴れたときの保険です(5.2)．</p>
+
+<h3 id="s10-6"><span class="num">10.6</span>SD を止めずに書く</h3>
+<p><code>f_write</code> は書き終わるまで戻らず，SD は時々数百 ms 待たせます．走りながら記録するなら，ファイルの場所を先に確保し(<code>f_lseek</code> で伸ばす)，クラスタの対応表から位置 → セクタを求めて，セクタへ直接 DMA で書くと，メインは待たずに済みます(8.4)．ファイルの先頭を 512 バイトにそろえると，データをセクタの区切りから書けます．そろえるだけで，追記が 1.2 秒から 0.08 秒になりました．</p>
+
+<h3 id="s10-7"><span class="num">10.7</span>Dijkstra を速くする: 打ち切りと Dial</h3>
+<p>探索で要るのは「今いる所からの次の一手」だけなので，今いるノードのコストが決まった時点で止めても答えは同じです．コストが小さな整数なら，ヒープの代わりにコストの値ごとの箱(Dial の方法)を使うと，並べ直しがなくなります．同じコストのときの選び方を決めておけば，キューの種類によらず同じ答えになります(2.2)．</p>
+
+<h3 id="s10-8"><span class="num">10.8</span>小さな定石</h3>
+<ul>
+  <li>エンコーダの 16bit カウンタの差は <code>(int16_t)(now - last)</code> で取ると，回り込んでも正しい．</li>
+  <li>壁センサーは点灯と消灯の差で外の光を消す．発光は1つずつ点ける．</li>
+  <li>ADC の不連続モードでは，チャネルの順(rank)を飛ばさずに1周読む．</li>
+  <li>割り込みの中では SysTick が進まないので，<code>HAL_Delay</code> も HAL の待ちのタイムアウトも効かない．待ちはタイマーのカウンタで測る．</li>
+  <li>HardFault の記録は CCMRAM に置くと，リセットしても残る(起動の処理がゼロにしない)．</li>
+  <li>長い名前の <code>FILINFO</code>(約 270 バイト)は，スタックではなく <code>static</code> に置く．</li>
+  <li>flash のセクタを消す 1〜2 秒の間は命令が読めないので，止まっているときだけ書く．</li>
+</ul>
+</section>
+
+<section class="chapter">
+<h2 id="appx-a"><span class="num">A</span>機能と実装の対応</h2>
+<p class="chapter-lead">ファイルは <code>Core/Src/</code> から，ヘッダは同じ名前で <code>Core/Inc/</code> にあります．</p>
+<div class="tbl">
+<table>
+  <thead><tr><th>機能</th><th>層</th><th>ファイル</th><th>主な関数</th><th>節</th></tr></thead>
+  <tbody>
+    <tr><td>1ms の割り込み</td><td><span class="layer iface">interface</span></td><td><code>interface/timer.c</code></td><td><code>HAL_TIM_PeriodElapsedCallback</code></td><td>1.3</td></tr>
+    <tr><td>迷路の地図</td><td><span class="layer logic">logic</span></td><td><code>logic/maze/wall_map.c</code></td><td><code>WallMap_Observe</code>，<code>WallMap_HasWall</code></td><td>2.1</td></tr>
+    <tr><td>経路の計算</td><td><span class="layer logic">logic</span></td><td><code>logic/maze/dijkstra.c</code>，<code>step_map.c</code>，<code>bucket_queue.c</code>，<code>priority_queue.c</code></td><td><code>Dijkstra_ComputeFrom</code>，<code>Dijkstra_BuildRoute</code></td><td>2.2</td></tr>
+    <tr><td>探索の判断</td><td><span class="layer logic">logic</span></td><td><code>logic/maze/search_planner.c</code></td><td><code>SearchPlanner_Step</code>，<code>SearchPlanner_StartFull</code>，<code>SearchPlanner_KnownRun</code></td><td>2.2，3.2，3.3</td></tr>
+    <tr><td>指令の列と時間</td><td><span class="layer logic">logic</span></td><td><code>logic/maze/run_path.c</code></td><td><code>RunPath_FromRoute</code>，<code>RunList_EstimateTime</code>，<code>RunProfile_ForSpeeds</code></td><td>2.3，4.1</td></tr>
+    <tr><td>時間で選ぶ経路</td><td><span class="layer logic">logic</span></td><td><code>logic/maze/time_dijkstra.c</code></td><td><code>TimeDijkstra_Compute</code>(maze_sim だけ)</td><td>2.3</td></tr>
+    <tr><td>地図の記憶</td><td><span class="layer iface">interface</span></td><td><code>interface/flash.c</code></td><td><code>Flash_WriteUserData</code>，<code>Flash_ReadUserData</code></td><td>2.4</td></tr>
+    <tr><td>壁の判定</td><td><span class="layer logic">logic</span></td><td><code>logic/wall_sense.c</code></td><td><code>WallSense_Judge</code></td><td>3.1</td></tr>
+    <tr><td>探索</td><td><span class="layer app">app</span></td><td><code>app/search_run.c</code></td><td><code>SearchLoop</code>，<code>GoToNextBoundary</code>，<code>SlalomTurn</code>，<code>TryKnownRun</code></td><td>3章</td></tr>
+    <tr><td>最短走行</td><td><span class="layer app">app</span></td><td><code>app/search_run.c</code></td><td><code>PrepareFastRoute</code>，<code>RunList_Drive</code>，<code>ReturnToStart</code></td><td>4章</td></tr>
+    <tr><td>動きの指令</td><td><span class="layer app">app</span></td><td><code>app/control_loop.c</code></td><td><code>App_StartStraight</code>，<code>App_StartPivot</code>，<code>App_StartSlalom</code>，<code>UpdateProfile</code></td><td>5.1</td></tr>
+    <tr><td>台形</td><td><span class="layer logic">logic</span></td><td><code>logic/control/velocity_profile.c</code></td><td><code>VelocityProfile_Step</code></td><td>5.2</td></tr>
+    <tr><td>スラロームの形と滑り</td><td><span class="layer logic">logic</span></td><td><code>logic/control/slalom.c</code></td><td><code>Slalom_ComputeShape</code>，<code>Slalom_SmallTurnOffsets</code></td><td>5.3，5.4</td></tr>
+    <tr><td>状態推定</td><td><span class="layer logic">logic</span></td><td><code>logic/state_estimation/odometry.c</code>，<code>kinematics.c</code></td><td><code>Odometry_Update</code>，<code>Kinematics_RobotToWheel</code></td><td>6.2</td></tr>
+    <tr><td>制御</td><td><span class="layer app">app</span> <span class="layer logic">logic</span></td><td><code>app/control_loop.c</code>，<code>logic/control/pid.c</code>，<code>velocity_pid.c</code></td><td><code>App_ControlTick</code>，<code>PID_Update</code></td><td>6.1，6.3</td></tr>
+    <tr><td>モーター</td><td><span class="layer iface">interface</span></td><td><code>interface/motor.c</code></td><td><code>Motor_Drive</code>，<code>Motor_Stop</code></td><td>6.3</td></tr>
+    <tr><td>壁の制御</td><td><span class="layer logic">logic</span></td><td><code>logic/control/wall_control.c</code></td><td><code>WallControl_Update</code></td><td>7.1</td></tr>
+    <tr><td>壁切れ・前の壁・尻当て</td><td><span class="layer app">app</span></td><td><code>app/search_run.c</code>，<code>app/control_loop.c</code></td><td><code>EdgeCorr_Check</code>，<code>WaitSlalomStartV</code>，<code>SetPosition</code></td><td>7.2〜7.4</td></tr>
+    <tr><td>壁センサーと電池</td><td><span class="layer iface">interface</span></td><td><code>interface/sensor.c</code>，<code>battery.c</code></td><td><code>Sensor_ReadAll</code>，<code>Battery_GetVoltage</code></td><td>8.1</td></tr>
+    <tr><td>エンコーダとジャイロ</td><td><span class="layer iface">interface</span></td><td><code>interface/encoder.c</code>，<code>gyro.c</code></td><td><code>Encoder_GetDeltaL</code>，<code>ICM_ReadGyro</code></td><td>8.2</td></tr>
+    <tr><td>モード選択</td><td><span class="layer app">app</span></td><td><code>app/mode_ui.c</code></td><td><code>ModeUI_Select</code>，<code>ModeUI_SelectValue</code>，<code>ModeUI_WaitHandStart</code></td><td>8.3</td></tr>
+    <tr><td>ログ</td><td><span class="layer app">app</span> <span class="layer iface">interface</span></td><td><code>app/logger.c</code>，<code>app/run_log.c</code>，<code>interface/sdcard.c</code></td><td><code>Logger_Sample</code>，<code>Logger_StreamPoll</code>，<code>SDCard_StreamPoll</code></td><td>8.4</td></tr>
+    <tr><td>フェイルセーフ</td><td><span class="layer app">app</span></td><td><code>app/failsafe.c</code></td><td><code>FailSafe_Update</code>，<code>FailSafe_Halt</code></td><td>8.5</td></tr>
+    <tr><td>HardFault の記録</td><td><span class="layer iface">interface</span></td><td><code>interface/fault_diag.c</code></td><td><code>FaultDiag_HardFault</code>，<code>FaultDiag_ReadAtBoot</code></td><td>8.5</td></tr>
+    <tr><td>値</td><td>(共通)</td><td><code>Core/Inc/params.h</code>，<code>global.h</code></td><td>(なし)</td><td>9.1</td></tr>
+  </tbody>
+</table>
+</div>
+</section>
+
+<section class="chapter">
+<h2 id="appx-b"><span class="num">B</span>起動から走り出すまで</h2>
+<p class="chapter-lead"><code>Core/Src/main.c</code> の <code>main()</code> は CubeMX が作った関数で，<code>USER CODE BEGIN/END</code> の中だけに書き足しています．</p>
+<ol class="flow">
+  <li><div><code>HAL_Init</code>: SysTick を 1ms にする(<code>HAL_GetTick</code> の元)</div></li>
+  <li><div><code>FaultDiag_ReadAtBoot</code>: リセットの原因と，前回の HardFault の記録を読む</div></li>
+  <li><div><code>SystemClock_Config</code>: 内部の 16MHz から PLL で 168MHz にする</div></li>
+  <li><div><code>MX_*_Init</code>: GPIO，DMA，ADC1，SPI2，TIM2・3・4・8，USART1，TIM6，FatFs を初期化する</div></li>
+  <li><div><code>ICM_Init</code>，<code>ICM_CalibrateBlocking(1000)</code>: ジャイロを ±2,000°/s にし，止めたまま 1,000 回読んでゼロ点を求める(1〜2 秒．動かさない)</div></li>
+  <li><div><code>Motor_Init</code>: PWM を始める(ドライバは止めたまま)．エンコーダを数え始める</div></li>
+  <li><div><code>App_ControlLoop_Init</code>: 制御を初期化する(無効のまま)</div></li>
+  <li><div>電池の電圧を LED の棒グラフで 1.5 秒出す</div></li>
+  <li><div><code>SDCard_Mount</code>: SD をマウントする(失敗しても走れる．ログが残らないだけ)</div></li>
+  <li><div><code>ModeUI_Select</code>: 右のタイヤを回してモードを選ぶ</div></li>
+  <li><div><code>Encoder_SyncDelta</code> の後に TIM6 の割り込みを始める．ここから 1ms ごとの制御が動く</div></li>
+  <li><div><code>ModeUI_Run</code>: 選んだモードへ進む(どのモードも戻らない)</div></li>
+</ol>
+<p>モードを選んでから割り込みを始めるのは，選ぶ間に回したタイヤの分が，最初の 1ms に一度に入らないようにするためです．</p>
+
+<details class="code"><summary><span class="lbl">コード</span><span>起動の順番(USER CODE の中)</span><span class="file">Core/Src/main.c</span></summary><pre><code class="language-c">int main(void)
+{
+  HAL_Init();
+  /* USER CODE BEGIN Init */
+  FaultDiag_ReadAtBoot(); // リセットの原因と、前回の HardFault の記録を読む(表示は UART の初期化の後)
+  /* USER CODE END Init */
+  SystemClock_Config();
+  MX_GPIO_Init();
+  MX_DMA_Init();
+  MX_ADC1_Init();
+  MX_SPI2_Init();
+  MX_TIM2_Init();
+  MX_TIM3_Init();
+  MX_TIM4_Init();
+  MX_TIM8_Init();
+  MX_USART1_UART_Init();
+  MX_TIM6_Init();
+  MX_FATFS_Init();
+  /* USER CODE BEGIN 2 */
+  setbuf(stdout, NULL);
+  printf("Hello, World!\r\n");
+  FaultDiag_Print(); // HardFault の後に起動したなら、LED の点滅(約2秒)でも知らせる
+  HAL_Delay(100);
+
+  ICM_Init();
+  ...
+  ICM_CalibrateBlocking(1000);
+  ...
+  Motor_Init();
+  HAL_TIM_Encoder_Start(&amp;htim4, TIM_CHANNEL_ALL);  // ENC_L
+  HAL_TIM_Encoder_Start(&amp;htim8, TIM_CHANNEL_ALL);  // ENC_R
+  App_ControlLoop_Init(); // 制御ループは無効状態で起動する。各モード内でApp_ControlLoop_SetEnabled(true)する
+  float vbat = Battery_MeasureVoltageBlocking(16);
+  ...
+  ModeUI_ShowBattery(vbat, 1500);
+  if (SDCard_Mount()) { ... }
+  RobotMode mode = ModeUI_Select();
+  Encoder_SyncDelta();
+  HAL_TIM_Base_Start_IT(&amp;htim6);
+  /* USER CODE END 2 */
+
+  ModeUI_Run(mode); // 今あるモードはどれも戻らない
+  while (1)
+  {
+    if (FailSafe_IsTripped()) FailSafe_Halt();
+  }
+}</code></pre></details>
+</section>
+
+<section class="chapter">
+<h2 id="appx-c"><span class="num">C</span>周期と時間の一覧</h2>
+<div class="tbl">
+<table>
+  <thead><tr><th>項目</th><th>値</th><th>決まり方・場所</th></tr></thead>
+  <tbody>
+    <tr><td>制御の周期</td><td class="num-tab">1ms</td><td>TIM6: 84MHz ÷ 84 ÷ 1,000．<code>CONTROL_DT_S</code> も同じ値</td></tr>
+    <tr><td>PWM</td><td class="num-tab">20kHz，4,200 段</td><td>TIM2: 84MHz ÷ 4,200</td></tr>
+    <tr><td>壁センサーの光の安定待ち</td><td class="num-tab">50µs × 5 回</td><td><code>sensor.c</code></td></tr>
+    <tr><td>ADC の1回の変換</td><td class="num-tab">約 1.9µs(計算)</td><td>21MHz で 28 + 12 サイクル</td></tr>
+    <tr><td>割り込みの中の処理</td><td class="num-tab">0.3〜0.4ms(見積もり．未確認)</td><td>大部分は光の安定待ち</td></tr>
+    <tr><td>ジャイロの SPI</td><td class="num-tab">21MHz(計算)</td><td>SPI2: 42MHz ÷ 2</td></tr>
+    <tr><td>SD</td><td class="num-tab">8MHz，4bit(計算)</td><td>SDIO: 48MHz ÷ 6</td></tr>
+    <tr><td>電池の電圧のならし</td><td class="num-tab">時定数 約 9.5ms(計算)</td><td>IIR の係数 0.1</td></tr>
+    <tr><td>車輪の速さのループ</td><td class="num-tab">時定数 約 18ms(計算)</td><td>Kp ÷ ACC ≒ 55rad/s</td></tr>
+    <tr><td>向きのループ</td><td class="num-tab">0.06 秒(計算)</td><td>(1 + 0.5) ÷ 25</td></tr>
+    <tr><td>位置のループ</td><td class="num-tab">0.1 秒(計算)</td><td>1 ÷ 10</td></tr>
+    <tr><td>壁の制御で横のずれが戻る</td><td class="num-tab">0.25〜0.42 秒(計算)</td><td>横のセンサーの傾きの見積もりによる</td></tr>
+    <tr><td>壁の切れ目を調べる間隔</td><td class="num-tab">2mm 進むごと</td><td><code>WALL_EDGE_STEP_MM</code></td></tr>
+    <tr><td>境界での判断</td><td class="num-tab">0〜3ms(実測)</td><td>ログの <code>STEP_INFO</code></td></tr>
+    <tr><td>ログ</td><td class="num-tab">5ms ごとに1行</td><td>24KB のブロック = 180 行 ≒ 0.9 秒(計算)</td></tr>
+    <tr><td>SD へ1ブロック書く時間</td><td class="num-tab">平均 16〜30ms，最大 234ms(実測)</td><td>宴会芸のモードで長く走らせて測った</td></tr>
+    <tr><td>フェイルセーフ</td><td class="num-tab">500ms / 100ms / 10ms</td><td>電圧低下 / 速さの偏差 / 角速度が続いたら</td></tr>
+    <tr><td>手かざし</td><td class="num-tab">FL &gt; 350 が 50ms</td><td>離したら始める</td></tr>
+    <tr><td>手を離してから走り出すまで</td><td class="num-tab">1 秒</td><td>うち 0.5 秒でジャイロのゼロ点を測り直す</td></tr>
+    <tr><td>尻当て</td><td class="num-tab">1.2 秒 + 0.1 秒 + 40mm</td><td>下がる，待つ，前に出る</td></tr>
+    <tr><td>超信地旋回の前後の待ち</td><td class="num-tab">100ms ずつ</td><td>180°/s，1,800°/s²</td></tr>
+    <tr><td>ゴールで止まる時間</td><td class="num-tab">1 秒</td><td></td></tr>
+    <tr><td>1つの動きの打ち切り</td><td class="num-tab">5 秒</td><td>終わらなければ止まる</td></tr>
+  </tbody>
+</table>
+</div>
+</section>
+
+<section class="chapter">
+<h2 id="appx-d"><span class="num">D</span>今わかっている課題</h2>
+<ul>
+  <li>地図とセンサーが食い違ったときに読み直す仕組みがない(3.5)．</li>
+  <li>前のセンサー(FR)の見え方が機体の状態で変わる．2026-10-10 の夕方に約2倍になり，その後も少しずつ変わっている(7.3)．</li>
+  <li>小回りの「スリップ以外の遅れ」(7.5mm)の原因が分かっていない(5.3)．</li>
+  <li>2026-10-11 の大会の日に，ジャイロが回転を読まない走りが3本あった．走る前に測り直したゼロ点が大きく外れていた．初期化の失敗か接触かは分かっていない(未確認)．</li>
+  <li>割り込みの中では HAL の待ちのタイムアウトが効かないので，ジャイロの SPI や ADC が応答しないと，割り込みから戻らない作りになっている(起きたことは確認していない)．</li>
+  <li>走りながら流すログには，SD の書き込みが記録の間隔より速く終わると起きる競合がある．PC のシミュレータで見つかったもので，実機の書き込みは記録の間隔よりずっと長いため，実機で起きるまで直さない方針．</li>
+</ul>
+</section>
+
+<footer class="end">
+<p>マイクロマウス「yuho」のソフトウェア紹介 ／ 2026-10-13 ／ 対象のコード: master の 34f1d1c．「(計算)」の値は，機体の logic 層を PC でコンパイルして求めたものです．</p>
+</footer>
+
+</article>
+<aside class="toc-rail"><nav class="toc" aria-label="目次"><p class="toc-title">目次</p><ol>
+<li><a href="#intro"><span class="tn"></span><span>はじめに</span></a>
+</li>
+<li><a href="#ch1"><span class="tn">1</span><span>全体像</span></a>
+<ol>
+<li><a href="#s1-1"><span class="tn">1.1</span><span>マイクロマウスが解いている問題</span></a></li>
+<li><a href="#s1-2"><span class="tn">1.2</span><span>機能の地図</span></a></li>
+<li><a href="#s1-3"><span class="tn">1.3</span><span>考える流れと動かす流れ</span></a></li>
+<li><a href="#s1-4"><span class="tn">1.4</span><span>共通の物差し</span></a></li>
+</ol></li>
+<li><a href="#ch2"><span class="tn">2</span><span>経路を決める</span></a>
+<ol>
+<li><a href="#s2-1"><span class="tn">2.1</span><span>迷路の地図: 1バイトに2つの見方</span></a></li>
+<li><a href="#s2-2"><span class="tn">2.2</span><span>向き付きの Dijkstra で次の一手を決める</span></a></li>
+<li><a href="#s2-3"><span class="tn">2.3</span><span>経路を動きの列にし，走る時間を見積もる</span></a></li>
+<li><a href="#s2-4"><span class="tn">2.4</span><span>迷路を覚えておく</span></a></li>
+</ol></li>
+<li><a href="#ch3"><span class="tn">3</span><span>探索 ― 判断と走行を重ねる</span></a>
+<ol>
+<li><a href="#s3-1"><span class="tn">3.1</span><span>1区画のリズム</span></a></li>
+<li><a href="#s3-2"><span class="tn">3.2</span><span>分かっている区間はまとめて走る</span></a></li>
+<li><a href="#s3-3"><span class="tn">3.3</span><span>最短経路が決まるまで調べる(全面探索)</span></a></li>
+<li><a href="#s3-4"><span class="tn">3.4</span><span>スタート・ゴール・行き止まり</span></a></li>
+<li><a href="#s3-5"><span class="tn">3.5</span><span>読み違いへの備え(今の課題)</span></a></li>
+</ol></li>
+<li><a href="#ch4"><span class="tn">4</span><span>最短走行 ― 走る前に決める</span></a>
+<ol>
+<li><a href="#s4-1"><span class="tn">4.1</span><span>地図から指令の列へ</span></a></li>
+<li><a href="#s4-2"><span class="tn">4.2</span><span>速さを選ぶ</span></a></li>
+<li><a href="#s4-3"><span class="tn">4.3</span><span>走っている間</span></a></li>
+<li><a href="#s4-4"><span class="tn">4.4</span><span>ゴールの後</span></a></li>
+</ol></li>
+<li><a href="#ch5"><span class="tn">5</span><span>動きを指令にする</span></a>
+<ol>
+<li><a href="#s5-1"><span class="tn">5.1</span><span>動きの指令</span></a></li>
+<li><a href="#s5-2"><span class="tn">5.2</span><span>台形</span></a></li>
+<li><a href="#s5-3"><span class="tn">5.3</span><span>スラロームの形と滑り</span></a></li>
+<li><a href="#s5-4"><span class="tn">5.4</span><span>大回り</span></a></li>
+</ol></li>
+<li><a href="#ch6"><span class="tn">6</span><span>軌道に沿って動かす</span></a>
+<ol>
+<li><a href="#s6-1"><span class="tn">6.1</span><span>1ms の割り込みの流れ</span></a></li>
+<li><a href="#s6-2"><span class="tn">6.2</span><span>状態推定</span></a></li>
+<li><a href="#s6-3"><span class="tn">6.3</span><span>FF が主役，FB は残りを直す</span></a></li>
+<li><a href="#s6-4"><span class="tn">6.4</span><span>I 項を目盛りにして FF を合わせる</span></a></li>
+</ol></li>
+<li><a href="#ch7"><span class="tn">7</span><span>センサーで位置と向きを直す</span></a>
+<ol>
+<li><a href="#s7-1"><span class="tn">7.1</span><span>横の壁で真ん中へ(壁の制御)</span></a></li>
+<li><a href="#s7-2"><span class="tn">7.2</span><span>壁切れで前後を直す</span></a></li>
+<li><a href="#s7-3"><span class="tn">7.3</span><span>前の壁で曲がり始めを合わせる</span></a></li>
+<li><a href="#s7-4"><span class="tn">7.4</span><span>尻当てで基準を取り直す</span></a></li>
+</ol></li>
+<li><a href="#ch8"><span class="tn">8</span><span>感じる・選ぶ・残す・止める</span></a>
+<ol>
+<li><a href="#s8-1"><span class="tn">8.1</span><span>壁センサー</span></a></li>
+<li><a href="#s8-2"><span class="tn">8.2</span><span>エンコーダとジャイロ</span></a></li>
+<li><a href="#s8-3"><span class="tn">8.3</span><span>モードを選ぶ</span></a></li>
+<li><a href="#s8-4"><span class="tn">8.4</span><span>ログ: 走りながら SD へ流す</span></a></li>
+<li><a href="#s8-5"><span class="tn">8.5</span><span>止める</span></a></li>
+</ol></li>
+<li><a href="#ch9"><span class="tn">9</span><span>開発を支える仕組み</span></a>
+<ol>
+<li><a href="#s9-1"><span class="tn">9.1</span><span>値は params.h に集める</span></a></li>
+<li><a href="#s9-2"><span class="tn">9.2</span><span>同じコードを PC で動かす</span></a></li>
+<li><a href="#s9-3"><span class="tn">9.3</span><span>ログからモデルを作る</span></a></li>
+<li><a href="#s9-4"><span class="tn">9.4</span><span>記録を残す</span></a></li>
+</ol></li>
+<li><a href="#ch10"><span class="tn">10</span><span>再利用できる知識</span></a>
+<ol>
+<li><a href="#s10-1"><span class="tn">10.1</span><span>計算とハードを分ける</span></a></li>
+<li><a href="#s10-2"><span class="tn">10.2</span><span>割り込みと値を共有するときの決まり</span></a></li>
+<li><a href="#s10-3"><span class="tn">10.3</span><span>電圧で考え，I 項を目盛りにする</span></a></li>
+<li><a href="#s10-4"><span class="tn">10.4</span><span>目標は積分して戻さない</span></a></li>
+<li><a href="#s10-5"><span class="tn">10.5</span><span>減速度を毎 tick 計算し直す</span></a></li>
+<li><a href="#s10-6"><span class="tn">10.6</span><span>SD を止めずに書く</span></a></li>
+<li><a href="#s10-7"><span class="tn">10.7</span><span>Dijkstra を速くする: 打ち切りと Dial</span></a></li>
+<li><a href="#s10-8"><span class="tn">10.8</span><span>小さな定石</span></a></li>
+</ol></li>
+<li><a href="#appx-a"><span class="tn">A</span><span>機能と実装の対応</span></a>
+</li>
+<li><a href="#appx-b"><span class="tn">B</span><span>起動から走り出すまで</span></a>
+</li>
+<li><a href="#appx-c"><span class="tn">C</span><span>周期と時間の一覧</span></a>
+</li>
+<li><a href="#appx-d"><span class="tn">D</span><span>今わかっている課題</span></a>
+</li>
+</ol></nav></aside>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+<script>
+(function () {
+  try {
+    if (window.hljs) {
+      document.querySelectorAll("pre code.language-c").forEach(function (el) { window.hljs.highlightElement(el); });
+    }
+  } catch (e) {}
+  function setAll(open) {
+    document.querySelectorAll("details.code").forEach(function (d) { d.open = open; });
+  }
+  var o = document.getElementById("open-all");
+  var c = document.getElementById("close-all");
+  if (o) o.addEventListener("click", function () { setAll(true); });
+  if (c) c.addEventListener("click", function () { setAll(false); });
+})();
+</script>
+
+</body>
+</html>

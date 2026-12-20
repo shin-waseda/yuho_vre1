@@ -42,3 +42,7 @@ build/
 
 # MathWorks 賞の原稿(手元だけに置く．GitHub からは 2026-11-23 に消した)
 docs/mathworks_award/
+
+# local editor settings and CAD export
+.clangd
+base_plate.DXF
