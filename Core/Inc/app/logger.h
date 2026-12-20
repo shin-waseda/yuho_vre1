@@ -21,7 +21,10 @@
 //
 // 先頭の列は常に "time_s"(記録開始からの秒)。
 
-#define LOGGER_MAX_FIELDS  40 // time_s を含む(全部の値 + イベントの6列を残すため)
+// time_s を含む(全部の値 + イベントの6列を残すため)。2026-11-29 に 40 から 44 へ(along_err・lat_ofs を足した)。
+// 列を増やすとブロックに入る行が減る(24KB ÷ 4 ÷ 列数)だけで、走りながら流すときの SD への量は
+// 間引き(SEARCH_LOG_DECIMATION 5 なら 200行/s)で決まる。41列なら 32.8 KB/s。
+#define LOGGER_MAX_FIELDS  44
 
 // 走りながら SD へ流すときのブロックの大きさ(SD のセクタ 512 の倍数)。バッファはこれを2つ持てる大きさ。
 #define LOGGER_STREAM_BLOCK_BYTES   24576u

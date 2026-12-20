@@ -2,7 +2,7 @@
 
 #include <math.h>
 #include <stdio.h>
-#include "main.h"
+#include "interface/timer.h"
 #include "app/mode_ui.h"
 #include "app/control_loop.h"
 #include "app/failsafe.h"
@@ -30,7 +30,7 @@
 #define SLIP_RECORD_MS   500     // 止まった所で前壁を読む長さ[ms](1kHz)
 
 // 途中で止まったときに点滅させる直結 LED(ボタンを押すまで。止まったことを見分けるため)
-#define SLIP_LED_STOPPED (LED_REAR_LEFT | LED_REAR_RIGHT)
+#define SLIP_LED_STOPPED IND_STOPPED
 
 static const float kSlipSpeeds[] = { 300.0f, 400.0f, 500.0f, 600.0f };
 static const float kStraightSpeeds[] = { 300.0f, 500.0f }; // まっすぐの走り(E・N)の速さ
@@ -129,6 +129,11 @@ static const float kRulerExtraMm[] = { -10.0f, 0.0f, 10.0f, 20.0f };
 
 // CAMERA(2026-11-20): true の間は、止まって保存した後に直結の LED_1〜6 だけを点けて、ボタンが押されるまで待つ(真上から写真を撮る)
 static bool s_camera = false;
+// CAMERA を吸引ありで走るか(2026-12-13)。1 本ごとに、ゼロ点を測った後に電圧一定(SUCTION_FAN_V)で回して SUCTION_SPINUP_MS
+// 待ってから走り、止まって前壁を読んだらファンを止める(写真はファンを止めてから撮る)。吸引ありのモデルは使わない(K を測るため)。
+// ログは slip_fan/ に入れる(名前は吸引なしと同じ slip<kind>_<速さ>_NNNN)
+static bool s_suction = false;
+#define SLIP_FAN_SPINDOWN_MS 1000 // ファンを止めてから制御を切るまで(羽根の反トルクが収まるまで、止まった所を保つ)
 static float s_accel = SLIP_ACCEL; // 直進の加速度・減速度(CAMERA の間だけ SLIP_CAMERA_ACCEL)
 // CAMERA の速さ(50 刻み、横加速度 1G 未満まで。tools/camera/analyze_slip_camera.m の並びと合わせる)。1 つの速さで 1 本ずつ
 // (K の誤差は本数の平方根でしか減らないので、同じ速さをくり返すより速さを増やす)。横加速度: 小回り 750 で 0.90G、
@@ -246,18 +251,18 @@ static void CheckFailSafe(void) {
 }
 
 static void DelayWatching(uint32_t ms) {
-    uint32_t t0 = HAL_GetTick();
-    while (HAL_GetTick() - t0 < ms) {
+    uint32_t t0 = Timer_GetMs();
+    while (Timer_GetMs() - t0 < ms) {
         CheckFailSafe();
-        HAL_Delay(1);
+        Timer_DelayMs(1);
     }
 }
 
 static bool WaitMotionDone(void) {
-    uint32_t t0 = HAL_GetTick();
+    uint32_t t0 = Timer_GetMs();
     while (!App_IsMotionDone()) {
         CheckFailSafe();
-        if (HAL_GetTick() - t0 > SLIP_TIMEOUT_MS) {
+        if (Timer_GetMs() - t0 > SLIP_TIMEOUT_MS) {
             printf("timeout (motion)\r\n");
             return false;
         }
@@ -265,12 +270,12 @@ static bool WaitMotionDone(void) {
     return true;
 }
 
-// 目標の距離が target_mm に届くまで待つ(曲がり始めが遅れないよう HAL_Delay しない)
+// 目標の距離が target_mm に届くまで待つ(曲がり始めが遅れないよう Timer_DelayMs で待たない)
 static bool WaitTargetDistance(float target_mm) {
-    uint32_t t0 = HAL_GetTick();
+    uint32_t t0 = Timer_GetMs();
     while (App_GetTargetDistance() < target_mm) {
         CheckFailSafe();
-        if (HAL_GetTick() - t0 > SLIP_TIMEOUT_MS) {
+        if (Timer_GetMs() - t0 > SLIP_TIMEOUT_MS) {
             printf("timeout (distance)\r\n");
             return false;
         }
@@ -295,15 +300,15 @@ static bool Turn(float *ref_mm, bool right, float v, const TurnShape *s) {
         if (!WaitTargetDistance(start - SLIP_TURN_READ_MM)) return false;
         float s_sum = 0.0f, s_diff = 0.0f, s_before = 0.0f;
         uint32_t n = 0;
-        uint32_t t0 = HAL_GetTick();
+        uint32_t t0 = Timer_GetMs();
         while (App_GetTargetDistance() < start) {
             CheckFailSafe();
             s_sum += (float)ad_fl + (float)ad_fr;
             s_diff += (float)ad_fl - (float)ad_fr;
             s_before += start - App_GetTargetDistance();
             n++;
-            if (HAL_GetTick() - t0 > SLIP_TIMEOUT_MS) return false;
-            HAL_Delay(1); // 1kHz で読む(壁センサーの値は制御の割り込みで 1ms ごとに変わる)
+            if (Timer_GetMs() - t0 > SLIP_TIMEOUT_MS) return false;
+            Timer_DelayMs(1); // 1kHz で読む(壁センサーの値は制御の割り込みで 1ms ごとに変わる)
         }
         if (n == 0u) n = 1u;
         Logger_Event(LOG_EV_SLIP_TURN, (float)s_turn_log_index, s_sum / (float)n, s_diff / (float)n,
@@ -378,11 +383,11 @@ static TurnShape DiagFirstShape(int kind, float v) {
 // 止まったまま、目標の位置に対する2次元の前後のずれが小さくなるのを待つ(探索の AlongSync と同じ。壁は使わない)
 static void AlongSync(void) {
     DelayWatching(SEARCH_TURN_WAIT_MS);
-    uint32_t t0 = HAL_GetTick();
+    uint32_t t0 = Timer_GetMs();
     while (fabsf(App_GetPositionError()) > ALONG_SYNC_TOL_MM) {
         CheckFailSafe();
-        if (HAL_GetTick() - t0 > ALONG_SYNC_TIMEOUT_MS) break; // 小さくならなくても次へ進む
-        HAL_Delay(1);
+        if (Timer_GetMs() - t0 > ALONG_SYNC_TIMEOUT_MS) break; // 小さくならなくても次へ進む
+        Timer_DelayMs(1);
     }
 }
 
@@ -425,7 +430,7 @@ static void SetupLogger(int kind, float v) {
     const ControlDebug *d = App_GetControlDebug();
     snprintf(s_file_name, sizeof(s_file_name), "slip%d_%03d", kind, (int)v);
     Logger_Init();
-    Logger_SetDirName("slip");
+    Logger_SetDirName(s_suction ? "slip_fan" : "slip");
     Logger_SetFileName(s_file_name);
     Logger_AddField("target", &d->target_mm_s);
     Logger_AddField("pos_ref", &d->pos_ref);
@@ -526,8 +531,8 @@ static bool RunOnce(int kind, float v, StopMeasure *m) {
     // 1kHz で読んで平均と FL+FR のばらつきを出す(FW1 と同じ)
     float s_fl = 0, s_fr = 0, s_l = 0, s_r = 0, s_sum2 = 0, s_dist = 0;
     uint32_t n = 0;
-    uint32_t t0 = HAL_GetTick();
-    while (HAL_GetTick() - t0 < SLIP_RECORD_MS) {
+    uint32_t t0 = Timer_GetMs();
+    while (Timer_GetMs() - t0 < SLIP_RECORD_MS) {
         CheckFailSafe();
         float fl = (float)ad_fl, fr = (float)ad_fr;
         s_fl += fl;
@@ -537,7 +542,7 @@ static bool RunOnce(int kind, float v, StopMeasure *m) {
         s_sum2 += (fl + fr) * (fl + fr);
         s_dist += d->dist_mm;
         n++;
-        HAL_Delay(1);
+        Timer_DelayMs(1);
     }
     m->fl = s_fl / (float)n;
     m->fr = s_fr / (float)n;
@@ -638,22 +643,22 @@ static int KindPlaceNo(int kind) {
 // CAMERA のときは置いた所も撮るので、シフトレジスタの LED は消し、直結の LED_1〜6 を点けたままにする
 // (置く所が変わったときだけ、初めの 2 秒は点滅させる)。手をかざす前に撮る
 static void WaitHandShowingPlace(int place, bool changed) {
-    uint16_t bar = s_camera ? 0u : (uint16_t)((1u << (3u * (uint32_t)place)) - 1u);
-    uint32_t t0 = HAL_GetTick();
+    uint8_t bar = s_camera ? 0u : (uint8_t)(3u * (uint32_t)place); // 棒グラフの数
+    uint32_t t0 = Timer_GetMs();
     int shown = -1;
     while (ad_fl <= SENSOR_START_THRESHOLD) {
         if (FailSafe_IsTripped()) FailSafe_Halt();
-        bool blink = changed && (!s_camera || HAL_GetTick() - t0 < 2000u);
-        int on = (!blink || ((HAL_GetTick() - t0) / 150u) % 2u == 0u) ? 1 : 0;
+        bool blink = changed && (!s_camera || Timer_GetMs() - t0 < 2000u);
+        int on = (!blink || ((Timer_GetMs() - t0) / 150u) % 2u == 0u) ? 1 : 0;
         if (on != shown) { // 変わったときだけ書く(シフトレジスタを毎回送らない)
-            LED_SetShiftPattern(on ? bar : 0u);
-            if (changed || s_camera) LED_SetDirectPattern(on ? LED_DIRECT_ALL : 0u);
+            Indicator_ShowCount(on ? bar : 0u);
+            if (changed || s_camera) Indicator_SetStatus(on ? IND_ALL : IND_NONE);
             shown = on;
         }
-        HAL_Delay(1);
+        Timer_DelayMs(1);
     }
-    LED_SetShiftPattern(0u);
-    LED_SetDirectPattern(0u);
+    Indicator_ClearNumber();
+    Indicator_SetStatus(IND_NONE);
     ModeUI_WaitHandStart();
 }
 
@@ -720,34 +725,34 @@ static void WaitClickTellingRun(uint32_t run) {
     seq[2] = (SoundNote){ kScale[n % 10u], 200u };
     seq[3] = (SoundNote){ 0u, 0u };
     printf("next time choose FROM x10 = %lu, FROM x1 = %lu\r\n", (unsigned long)(n / 10u), (unsigned long)(n % 10u));
-    uint32_t t0 = HAL_GetTick(), last_sound = t0 - 3000u;
+    uint32_t t0 = Timer_GetMs(), last_sound = t0 - 3000u;
     while (!Button_IsPressed()) {
         if (FailSafe_IsTripped()) FailSafe_Halt();
-        uint32_t now = HAL_GetTick();
+        uint32_t now = Timer_GetMs();
         if (now - last_sound >= 3000u) {
             Sound_Play(seq);
             last_sound = now;
         }
-        LED_SetDirectPattern((((now - t0) / 100u) % 2u == 0u) ? SLIP_LED_STOPPED : 0u);
-        HAL_Delay(1);
+        Indicator_SetStatus((((now - t0) / 100u) % 2u == 0u) ? SLIP_LED_STOPPED : IND_NONE);
+        Timer_DelayMs(1);
     }
-    LED_SetDirectPattern(0u);
-    while (Button_IsPressed()) HAL_Delay(10);
-    HAL_Delay(20);
+    Indicator_SetStatus(IND_NONE);
+    while (Button_IsPressed()) Timer_DelayMs(10);
+    Timer_DelayMs(20);
 }
 
 // CAMERA: 止まった機体の直結の LED_1〜6 だけを点け(カメラの校正の CAMERA_LED と同じ)、写真を撮ってボタンが押されるまで待つ
 static void WaitPhoto(uint32_t run) {
     printf("#%lu: take a photo from above, then click\r\n", (unsigned long)run);
-    LED_SetShiftPattern(0u);
-    LED_SetDirectPattern(LED_DIRECT_ALL);
+    Indicator_ClearNumber();
+    Indicator_SetStatus(IND_ALL);
     while (!Button_IsPressed()) {
         if (FailSafe_IsTripped()) FailSafe_Halt();
-        HAL_Delay(1);
+        Timer_DelayMs(1);
     }
-    LED_SetDirectPattern(0u);
-    while (Button_IsPressed()) HAL_Delay(10);
-    HAL_Delay(20);
+    Indicator_SetStatus(IND_NONE);
+    while (Button_IsPressed()) Timer_DelayMs(10);
+    Timer_DelayMs(20);
 }
 
 // 1 本走る: 手で置いて手をかざすのを待ち、走って止まり、前壁を読んで保存する。続けてよければ true
@@ -773,13 +778,31 @@ static bool RunOneByHand(uint32_t run, int kind, float v) {
            KindName(kind), v, changed ? "NEW PLACE! " : "", KindPlace(kind), place);
     if (s_camera) printf("#%lu: take a photo of the start from above BEFORE the hand\r\n", (unsigned long)run);
     WaitHandShowingPlace(place, changed);
-    HAL_Delay(SLIP_START_DELAY_MS - GYRO_RECAL_MS); // 手を離す時間
+    Timer_DelayMs(SLIP_START_DELAY_MS - GYRO_RECAL_MS); // 手を離す時間
     SetupLogger(kind, v);
-    BeginAtStart();
+    BeginAtStart(); // ゼロ点はここでファンを止めて測る
+    if (s_suction) {
+        // 位置を保ったまま回して待つ(待つ間は記録しない)
+        App_SetFanVoltage(SUCTION_FAN_V);
+        uint32_t t0 = Timer_GetMs();
+        while (Timer_GetMs() - t0 < SUCTION_SPINUP_MS) {
+            if (FailSafe_IsTripped()) FailSafe_Halt(); // FailSafe_Halt でファンも止まる
+            Timer_DelayMs(1);
+        }
+    }
     Logger_Start();
     StopMeasure m;
     bool ok = RunOnce(kind, v, &m);
     Logger_Stop();
+    if (s_suction) {
+        // 止まった所を保ったままファンを止める(写真はファンを止めてから撮る)
+        App_SetFanVoltage(0.0f);
+        uint32_t t0 = Timer_GetMs();
+        while (Timer_GetMs() - t0 < SLIP_FAN_SPINDOWN_MS) {
+            if (FailSafe_IsTripped()) FailSafe_Halt();
+            Timer_DelayMs(1);
+        }
+    }
     EndControl(); // モーターを止めてから保存する(FW2 と同じ)
     if (ok) {
         printf("#%lu %s v %.0f: stop %.1f enc %.1f | FL %.1f FR %.1f FL+FR %.1f (sd %.1f) FL-FR %+.1f | "
@@ -872,6 +895,10 @@ void SlipTurnTest_Run(void) {
         // (補正のかけ方の確かめ。50 刻みの 1 つおき = 100 刻み)を選ぶ。R を遅い順に全部 → L を遅い順に全部
         static const float kTypes[] = { 1.0f, 2.0f, 3.0f, 4.0f };
         int type = (int)ModeUI_SelectValue("CAMERA(1 TURN 2 LARGE90 3 LARGE180 4 DIAG)", "", kTypes, 4u, 1.0f);
+        // 吸引(2026-12-13)。回さずに決めると吸引なし。吸引ありはファン 2.4V 一定で 1 本ごとに回し、ログは slip_fan/ に入れる
+        static const float kSuction[] = { 1.0f, 2.0f };
+        s_suction = (ModeUI_SelectValue("SUCTION(1 OFF 2 ON)", "", kSuction, 2u, 1.0f) == 2.0f);
+        printf("SLIP CAMERA: suction %s\r\n", s_suction ? "ON (fan 2.4 V each run, no suction model, log in slip_fan/)" : "OFF");
         if (type == 4) {
             static const float kShapes[] = { 1.0f, 2.0f, 3.0f, 4.0f };
             static const float kTwo[] = { 1.0f, 2.0f };
@@ -905,6 +932,7 @@ void SlipTurnTest_Run(void) {
                 }
             }
             s_camera = false;
+            s_suction = false;
             s_accel = SLIP_ACCEL;
             App_SetSlipModel(true);
             if (!ok) return;
@@ -932,6 +960,7 @@ void SlipTurnTest_Run(void) {
             }
         }
         s_camera = false;
+        s_suction = false;
         s_accel = SLIP_ACCEL;
         App_SetSlipModel(true);
         if (!ok) return;

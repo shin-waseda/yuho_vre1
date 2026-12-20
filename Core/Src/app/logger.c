@@ -2,9 +2,9 @@
 
 #include <stdio.h>
 #include <string.h>
-#include "main.h" // HAL_GetTick
+#include "interface/timer.h"
 #include "interface/uart.h"
-#include "interface/sdcard.h"
+#include "interface/log_store.h"
 
 // 1回のLogger_Sample()(制御の1tick)の長さ[ms]。制御周期は1ms以上の前提。
 #define LOGGER_TICK_MS ((uint32_t)(CONTROL_DT_S * 1000.0f + 0.5f))
@@ -121,8 +121,7 @@ void Logger_AddEventFields(void) {
 void Logger_Event(uint16_t code, float a, float b, float c, float d, float e) {
     if (s_state != LOGGER_RECORDING) return;
     // メインからも ISR からも呼べるよう、入れる間だけ割り込みを止める
-    uint32_t primask = __get_PRIMASK();
-    __disable_irq();
+    uint32_t irq = Irq_Save();
     uint32_t next = (s_ev_head + 1u) % EVENT_FIFO_SIZE;
     if (next == s_ev_tail) {
         s_ev_dropped++;
@@ -136,7 +135,7 @@ void Logger_Event(uint16_t code, float a, float b, float c, float d, float e) {
         ev[5] = e;
         s_ev_head = next;
     }
-    __set_PRIMASK(primask);
+    Irq_Restore(irq);
 }
 
 // ISR: 記録する行に、順番待ちのイベントを1つ入れる(なければ 0)
@@ -334,16 +333,16 @@ bool Logger_SaveFile(char *path_out, uint32_t path_len) {
         printf("no data to save!\r\n");
         return false;
     }
-    if (!SDCard_IsMounted()) return false;
-    if (!SDCard_OpenNewSequential(s_dir_name, FileNameOrDefault(), "bin", path_out, path_len)) return false;
+    if (!LogStore_IsReady()) return false;
+    if (!LogStore_OpenNew(s_dir_name, FileNameOrDefault(), "bin", path_out, path_len)) return false;
 
     uint32_t n = BuildBinHeader("YLOG1", 0);
-    bool ok = (n > 0) && SDCard_Write(s_header_buf, n);
+    bool ok = (n > 0) && LogStore_Write(s_header_buf, n);
     uint32_t rows_bytes = s_sample_count * s_field_count * (uint32_t)sizeof(float);
-    if (ok && rows_bytes > 0) ok = SDCard_Write(s_buffer, rows_bytes);
+    if (ok && rows_bytes > 0) ok = LogStore_Write(s_buffer, rows_bytes);
 
     // 書き込みに失敗しても閉じる(開いたままだと次が開けない)
-    bool closed = SDCard_Close();
+    bool closed = LogStore_Close();
     return ok && closed;
 }
 
@@ -351,26 +350,26 @@ bool Logger_SaveFile(char *path_out, uint32_t path_len) {
 
 bool Logger_StreamBegin(char *path_out, uint32_t path_len) {
     if (s_state == LOGGER_RECORDING || s_stream) return false;
-    if (!SDCard_IsMounted()) return false;
+    if (!LogStore_IsReady()) return false;
 
     uint32_t n = BuildBinHeader("YLOG2", STREAM_BLOCK_BYTES);
     if (n != LOG_BIN_HEADER_BYTES) return false; // 列名が長すぎて 512 に収まらない
-    if (!SDCard_StreamOpen(s_dir_name, FileNameOrDefault(), "bin", LOGGER_STREAM_RESERVE_BYTES,
+    if (!LogStore_StreamOpen(s_dir_name, FileNameOrDefault(), "bin", LOGGER_STREAM_RESERVE_BYTES,
                            path_out, path_len)) {
         return false;
     }
     // 先頭を書く(走る前なので、書き終わるまで待つ)
-    bool ok = SDCard_StreamWrite(0, s_header_buf, LOG_BIN_HEADER_BYTES);
-    uint32_t t0 = HAL_GetTick();
+    bool ok = LogStore_StreamWrite(0, s_header_buf, LOG_BIN_HEADER_BYTES);
+    uint32_t t0 = Timer_GetMs();
     int r = 1;
-    while (ok && (r = SDCard_StreamPoll()) == 1) {
-        if (HAL_GetTick() - t0 > 1000u) {
+    while (ok && (r = LogStore_StreamPoll()) == 1) {
+        if (Timer_GetMs() - t0 > 1000u) {
             ok = false;
             break;
         }
     }
     if (!ok || r != 0) {
-        SDCard_StreamClose(LOG_BIN_HEADER_BYTES);
+        LogStore_StreamClose(LOG_BIN_HEADER_BYTES);
         return false;
     }
 
@@ -399,10 +398,10 @@ void Logger_StreamPoll(void) {
 
     // 送っている最中: 終わったかを見る(カードへの問い合わせは 1ms に1回まで)
     if (s_writing >= 0) {
-        uint32_t now = HAL_GetTick();
+        uint32_t now = Timer_GetMs();
         if (now == s_last_poll_ms) return;
         s_last_poll_ms = now;
-        int r = SDCard_StreamPoll();
+        int r = LogStore_StreamPoll();
         if (r == 1) return;
         if (r < 0) {
             s_stream_failed = true;
@@ -432,9 +431,9 @@ void Logger_StreamPoll(void) {
     head[1] = s_blk_seq;
     head[2] = s_blk_rows[b];
     head[3] = s_field_count;
-    if (SDCard_StreamWrite(offset, head, STREAM_BLOCK_BYTES)) {
+    if (LogStore_StreamWrite(offset, head, STREAM_BLOCK_BYTES)) {
         s_writing = (int8_t)b;
-        s_write_start_ms = HAL_GetTick();
+        s_write_start_ms = Timer_GetMs();
     }
 }
 
@@ -446,15 +445,15 @@ bool Logger_StreamEnd(uint32_t *dropped_rows) {
     uint8_t a = s_blk_active;
     if (!s_blk_full[a] && s_blk_rows[a] > 0) s_blk_full[a] = true;
 
-    uint32_t t0 = HAL_GetTick();
+    uint32_t t0 = Timer_GetMs();
     while (!s_stream_failed && (s_writing >= 0 || s_blk_full[0] || s_blk_full[1])) {
         Logger_StreamPoll();
-        if (HAL_GetTick() - t0 > 3000u) {
+        if (Timer_GetMs() - t0 > 3000u) {
             s_stream_failed = true;
             break;
         }
     }
-    bool closed = SDCard_StreamClose(LOG_BIN_HEADER_BYTES + s_blk_seq * STREAM_BLOCK_BYTES);
+    bool closed = LogStore_StreamClose(LOG_BIN_HEADER_BYTES + s_blk_seq * STREAM_BLOCK_BYTES);
     if (dropped_rows != NULL) *dropped_rows = s_stream_dropped;
     s_stream = false;
     return !s_stream_failed && closed;

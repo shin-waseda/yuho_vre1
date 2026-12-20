@@ -15,4 +15,12 @@
 // 電源を切るまで戻らない。
 void PartyMode_Run(void);
 
+// 宴会芸に吸引を足したもの(FAN の 2 PARTY_FAN)。PartyMode_Run と同じ動き(向き・前後の位置を保つ)で、
+// 向きを保ち始めるときに吸引ファンを params.h の PARTY_FAN_DUTY_PCT で回す。板を傾けたり立てたりして
+// 貼り付かせる芸に使う。ファンを回すのはジャイロのゼロ点を測り終えた後(羽根の振動をゼロ点に入れないため)。
+// 止めるとき(ボタン)とフェイルセーフのときはファンも止まるので、貼り付けたままだとそこで落ちる。
+// ログは party/hold_NNNN.bin(PartyMode_Run と同じ場所。デューティはイベント LOG_EV_FAN_DUTY に残る)。
+// 電源を切るまで戻らない。
+void PartyFan_Run(void);
+
 #endif

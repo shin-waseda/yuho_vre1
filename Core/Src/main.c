@@ -30,6 +30,7 @@
 /* USER CODE BEGIN Includes */
 #include "interface/gyro.h"
 #include "interface/motor.h"
+#include "interface/fan.h"
 #include "interface/battery.h"
 #include "interface/encoder.h"
 #include "interface/sdcard.h"
@@ -119,19 +120,16 @@ int main(void)
   FaultDiag_Print(); // HardFault の後に起動したなら、LED の点滅(約2秒)でも知らせる
   HAL_Delay(100);
 
-  ICM_Init();
+  Gyro_Init();
 
-  uint8_t whoami = ICM_Read(ICM_WHO_AM_I);
+  uint8_t whoami = Gyro_WhoAmI();
   printf("WHO_AM_I: 0x%02X\r\n", whoami);
 
-  // ジャイロのゼロ点補正(約1.1秒)。この間は機体を動かさないこと。
-  // App_ControlLoop_Init()がこの結果を取り込むので、必ずそれより前に行う。
-  printf("Gyro calibrating... keep still\r\n");
-  ICM_CalibrateBlocking(1000);
-  GyroOffset goff = ICM_GetOffset();
-  printf("Gyro offset X:%.1f Y:%.1f Z:%.1f\r\n", goff.x, goff.y, goff.z);
+  // 起動時のジャイロのゼロ点補正(約1.1秒)は 2026-12-16 にやめた(ユーザーの判断)。起動時は手で持っていて意味がなく、
+  // どのモードも走る前に止まった状態で測り直す(App_RecalibrateGyroZ。X・Y も)ため
 
   Motor_Init();
+  Fan_Init(); // 吸引ファン(TIM3 CH1)。デューティ 0 = 止まったままで始める
 
 HAL_TIM_Encoder_Start(&htim4, TIM_CHANNEL_ALL);  // ENC_L
 HAL_TIM_Encoder_Start(&htim8, TIM_CHANNEL_ALL);  // ENC_R
@@ -147,9 +145,10 @@ HAL_TIM_Encoder_Start(&htim8, TIM_CHANNEL_ALL);  // ENC_R
   if (vbat < FAILSAFE_LOW_VOLTAGE_V) {
     printf("WARNING: low battery at startup (< %.2f V)\r\n", FAILSAFE_LOW_VOLTAGE_V);
   }
-  // 起動音: 電圧の 2 音 + リセットの原因の 2 音(interface/sound.c)。電池の表示の間に鳴り終わる
+  // 起動音: 電圧の 2 音 + リセットの原因の 2 音(interface/sound.c)。SD のマウントの間も鳴り続け、
+  // モード選択の音で切れないよう、選び始める前に鳴り終わるのを待つ。
+  // 電池の残りの LED 表示(ModeUI_ShowBattery、1.5 秒)は 2026-12-16 にやめた(電圧は音で分かる。ユーザーの判断)
   Sound_Startup(vbat, FaultDiag_GetBootInfo()->reset_flags);
-  ModeUI_ShowBattery(vbat, 1500);
 
   // SDカードのマウント。失敗しても起動は続け、ログのSD保存だけ無効になる。
   // (カードがないとHALの初期化のタイムアウト待ちで数秒かかることがある)
@@ -159,6 +158,7 @@ HAL_TIM_Encoder_Start(&htim8, TIM_CHANNEL_ALL);  // ENC_R
     printf("SD: not available (logs are UART only)\r\n");
   }
 
+  while (Sound_IsBusy()) HAL_Delay(1); // 起動音が鳴り終わるまで(最長 0.8 秒ほど)
   // モード選択(右エンコーダの回転+ボタン確定)は、1kHz制御ループが
   // Encoder_GetDeltaR()を消費し始める前(=HAL_TIM_Base_Start_ITより前)に
   // 済ませる。でないとエンコーダの差分を奪い合ってしまう。

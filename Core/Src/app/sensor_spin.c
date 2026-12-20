@@ -1,12 +1,14 @@
 #include "app/sensor_spin.h"
 
-#include "main.h"
+#include <stddef.h>
+#include <stdio.h>
+#include "interface/timer.h"
 #include "app/mode_ui.h"
 #include "app/control_loop.h"
 #include "app/failsafe.h"
 #include "app/logger.h"
-#include "interface/led.h"
-#include "interface/sdcard.h"
+#include "interface/indicator.h"
+#include "interface/log_store.h"
 
 #define SENSOR_SPIN_START_DELAY_MS 1000  // 手を離してから回り出すまでの待ち
 #define SENSOR_SPIN_HOLD_MS        500   // 回る前・左右の間・回った後に止まって記録する時間
@@ -48,26 +50,26 @@ static void HaltOnFailSafe(void) {
 
 // ms だけ待つ(その間 SD へ流す)。FailSafe なら戻らない
 static void WaitStreaming(uint32_t ms) {
-    uint32_t t0 = HAL_GetTick();
-    while (HAL_GetTick() - t0 < ms) {
+    uint32_t t0 = Timer_GetMs();
+    while (Timer_GetMs() - t0 < ms) {
         if (FailSafe_IsTripped()) HaltOnFailSafe();
         Logger_StreamPoll();
-        HAL_Delay(1);
+        Timer_DelayMs(1);
     }
 }
 
 // 回って、終わるまで待つ(その間 SD へ流す)。打ち切ったら false
 static bool SpinAndWait(float angle_deg) {
     App_StartPivot(angle_deg, SENSOR_SPIN_OMEGA_DPS, SENSOR_SPIN_ALPHA_DPS2);
-    uint32_t t0 = HAL_GetTick();
+    uint32_t t0 = Timer_GetMs();
     while (!App_IsMotionDone()) {
         if (FailSafe_IsTripped()) HaltOnFailSafe();
-        if (HAL_GetTick() - t0 > TimeoutMs()) {
+        if (Timer_GetMs() - t0 > TimeoutMs()) {
             printf("timeout\r\n");
             return false;
         }
         Logger_StreamPoll();
-        HAL_Delay(1);
+        Timer_DelayMs(1);
     }
     return true;
 }
@@ -80,17 +82,17 @@ void SensorSpin_Run(void) {
 
     while (1) {
         printf("put at the center of a cell (write down the walls and the heading). hand: START\r\n");
-        LED_SetDirectPattern(0x00u);
+        Indicator_SetStatus(IND_NONE);
         ModeUI_WaitHandStart();
-        HAL_Delay(SENSOR_SPIN_START_DELAY_MS - GYRO_RECAL_MS); // 手を離す時間
+        Timer_DelayMs(SENSOR_SPIN_START_DELAY_MS - GYRO_RECAL_MS); // 手を離す時間
         printf("gyro z offset: %.1f\r\n", App_RecalibrateGyroZ(GYRO_RECAL_MS));
         App_ResetGyroAngle(); // スタートの向きを 0° にする
 
         SetupLogger();
-        char path[SDCARD_PATH_MAX];
+        char path[LOG_STORE_PATH_MAX];
         if (!Logger_StreamBegin(path, sizeof(path))) {
             printf("SD: cannot open a log file\r\n");
-            ModeUI_WaitClickBlinking(MODE_UI_LED_SD_ERROR);
+            ModeUI_WaitClickBlinking(IND_LOG_ERROR);
             continue;
         }
         printf("log: %s\r\n", path);
@@ -117,11 +119,11 @@ void SensorSpin_Run(void) {
         printf("log %s (dropped %lu rows)%s\r\n", saved ? "saved" : "save failed", (unsigned long)dropped,
                ok ? "" : ", spin timed out");
         if (saved) {
-            LED_SetDirectPattern(LED_DIRECT_ALL); // 保存できた合図(ModeUI_SaveLogToSD と同じ)
-            HAL_Delay(500);
-            LED_SetDirectPattern(0x00u);
+            Indicator_SetStatus(IND_ALL); // 保存できた合図(ModeUI_SaveLogToSD と同じ)
+            Timer_DelayMs(500);
+            Indicator_SetStatus(IND_NONE);
         } else {
-            ModeUI_WaitClickBlinking(MODE_UI_LED_SD_ERROR);
+            ModeUI_WaitClickBlinking(IND_LOG_ERROR);
         }
     }
 }

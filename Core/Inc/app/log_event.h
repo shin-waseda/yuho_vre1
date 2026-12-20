@@ -40,7 +40,7 @@ typedef enum {
     LOG_EV_TURN_KIND = 30,    // a:kind b:right c:pre d:post
     LOG_EV_SETPOS = 31,       // a:phase
     LOG_EV_STOP_CENTER = 32,  // a:ref
-    LOG_EV_RUN_CMD = 33,      // a:index b:run_type c:halves
+    LOG_EV_RUN_CMD = 33,      // a:index b:run_type c:halves d:turn_v
     LOG_EV_ROUTE_CMD = 34,    // a:index b:action c:cells
     // ---- 迷路の判断 ----
     LOG_EV_STEP = 40,         // a:x b:y c:heading d:walls e:action
@@ -76,14 +76,57 @@ typedef enum {
     LOG_EV_SLIP_TURN = 62,    // a:index b:sum c:diff d:before e:adj
     // ---- 斜めの旋回の試験(RUN の TEST の DIAG。2026-11-07)----
     LOG_EV_DIAG_TEST = 63,    // a:pattern b:right
-    LOG_EV_FAST_LARGE = 64,   // a:large90_v b:large180_v c:corr
+    LOG_EV_FAST_LARGE = 64,   // a:large90_v b:large180_v c:corr d:suction
                               // (最短走行の大回りの速さと選んだ壁の補正(探索の corr と同じビット)。LOG_EV_FAST_PARAMS の続き。
                               // c は 2026-11-21 に足した(前は 0)。63 は feature/diagonal-run の DIAG_TEST と重なったので 64 にした。fast_0067・0068 は 63 で残っている)
+                              // d は吸引(2026-12-12 に足した。前は 0)。fast_0140〜0144 はデューティ[%](30)、
+                              // それより後はファンにかける電圧[V](2.4。電圧一定)。0 なら吸引なし
     // ---- 横の物差しの試験(RUN の TEST の LAT_RULER。北を向いて止まって読んだ 1 点)----
     LOG_EV_LAT_RULER = 65,    // a:index b:offset c:l d:r e:facing
     LOG_EV_LAT_RULER2 = 66,   // a:index b:front_fl c:front_fr d:angle_err e:vbat
+    // ---- 吸引(一番上の階層の 12 FAN。2026-11-25)----
+    LOG_EV_FAN_STEP = 67,     // a:duty b:vbat_mean c:vbat_min d:vbat_drop e:acc_z_sd
+    LOG_EV_FAN_STEP2 = 68,    // a:duty b:acc_z_mean c:gyro_x_sd d:gyro_y_sd e:samples
+    LOG_EV_FAN_DUTY = 69,     // a:duty b:volt
+    LOG_EV_FAN_STEP3 = 70,    // a:duty b:gyro_z_mean c:gyro_z_sd d:acc_x_sd e:acc_y_sd
+    // ---- 速度の FB を切った直進を吸引なし・ありで(12 FAN の 3 FAN_FF_RUN。2026-12-12)----
+    LOG_EV_FAN_RUN = 71,      // a:index b:duty c:v_max d:accel e:vbat
+    LOG_EV_FAN_RUN_END = 72,  // a:index b:fb_cruise c:fb_accel d:along_err e:angle_err
+    // ---- 吸引ありの加減速の限界(12 FAN の 4 FAN_ACCEL。2026-12-12)----
+    LOG_EV_FAN_ACCEL = 73,    // a:index b:accel c:v_max d:vbat e:decel
+    LOG_EV_FAN_ACCEL_END = 74, // a:index b:sat_l c:sat_r d:dist e:angle_err
+    LOG_EV_FAN_ACCEL_ABORT = 75, // a:reason b:dist c:angle_err d:v
+    // ---- サーキット(RUN の CIRCUIT。支部サーキット。2026-12-20)----
+    LOG_EV_CIRCUIT = 76,      // a:laps b:right c:side_cells d:est_s e:runout
+    LOG_EV_CIRCUIT_LAP = 77,  // a:lap b:lap_ms c:total_ms d:ok
 } LogEventCode;
 
+// LOG_EV_FAN_ACCEL: FAN_ACCEL の 1 本の走り出し(並進を FF だけにした瞬間)。accel・decel は加速度・減速度[mm/s²]、v_max[mm/s]、
+//   vbat は走り出す前の電池の電圧[V]。12-12 の accel_0001〜0019 は加速度 = 減速度で、e は duty(吸引[%]、30)だった。
+// LOG_EV_FAN_ACCEL_END: 台形が終わって FAN_ACCEL_SETTLE_MS 待った所(並進の FB を戻す直前)。sat_l・sat_r は制御を有効にしてから
+//   PWM が上限で切られた tick の数(左・右)、dist は進んだ距離[mm]、angle_err は向きのずれ[deg](目標 − ジャイロ)。
+// LOG_EV_FAN_ACCEL_ABORT: 中止の線を越えた(reason 1: 向きのずれが FAN_ACCEL_ABORT_DEG を超えた、2: 進んだ距離が
+//   FAN_ACCEL_ABORT_DIST_MM を超えた。accel_0025 までは台形の距離 2700mm、それより後は 2750mm)。
+//   その場で並進の FB を戻して目標の速さを 0 にする(止まる)。dist[mm]・angle_err[deg]・v(左右の平均の速さ[mm/s])はその瞬間の値。
+
+// LOG_EV_FAN_RUN: FAN_FF_RUN の 1 本の走り出し。index は 1 から、duty はその走りの吸引[%](0 なら吸引なし)、
+//   v_max・accel は台形の最高速度[mm/s]と加速度[mm/s²]、vbat は走り出す前の電池の電圧[V]。
+// LOG_EV_FAN_RUN_END: 同じ走りの台形が終わって FAN_FF_SETTLE_MS 待った所。fb_cruise・fb_accel は並進の FB 全体(列 fb_s)の
+//   一定の速さの間・加速の間の平均[V](メインのループで約 500 回/秒読んだもの。一定の速さの所がなければ NaN)。
+//   along_err は前後のずれ[mm](+ なら目標が前)、angle_err は向きのずれ[deg](目標 − ジャイロ)。
+//   12-12 の初めの形(ffrun_0001・0002)では b:along_err c:dist d:pos_ref e:angle_err だった(速度の FB を切って走った)。
+
+// LOG_EV_FAN_DUTY: 吸引ファンのデューティを変えた[%](回し始めと止めた所に入る)。volt はファンにかける電圧[V]
+//   (2026-12-12 から電圧一定 SUCTION_FAN_V で回すときに入る。デューティ固定のとき・止めたときは 0。duty はそのときの値で、
+//   その後は電池の電圧に合わせて動く(ログの列 fan_duty))。
+// LOG_EV_FAN_STEP / LOG_EV_FAN_STEP2: 吸引ファンの試験(app/fan_test)で、1 段のデューティを止まったまま
+//   1.5 秒測った値。duty は 0〜100[%](0 は回していないときの基準)、vbat_mean / vbat_min はその間の電池の電圧[V]、
+//   vbat_drop は 0% のときの平均からの下がり[V](そのデューティの電流の目安)、acc_z_sd / gyro_x_sd / gyro_y_sd は
+//   上下の加速度[m/s²]と左右の角速度[dps]の標準偏差(羽根の釣り合いの目安)、samples は測った回数。
+//   2026-12-11 から試験は FAN_HOLD_DUTY_PCT(30%)で回し続ける形になり、1 段ではなく 1 秒の窓ごとに入る
+//   (duty 0 の 1 つ目が基準。fan/fan_step_NNNN はそれより前の形で、10% ずつ上げた 1.5 秒の段)。
+// LOG_EV_FAN_STEP3: STEP / STEP2 と同じ窓の続き。gyro_z_mean・gyro_z_sd はヨーの角速度[dps]の平均と標準偏差
+//   (制御に使う軸)、acc_x_sd・acc_y_sd は前後・左右の加速度[m/s²]の標準偏差。
 // LOG_EV_LAT_RULER: offset は区画の真ん中からの横のずれ[mm](東が +。エンコーダーで寄った量の目標)、l・r は北を向いて
 //   止まって読んだ横のセンサーの平均。facing は直前に向いていた壁(0 なし、1 西、2 東)。
 // LOG_EV_LAT_RULER2: front_fl・front_fr はその壁を向いていたときの前のセンサーの平均(前壁の物差しで横の位置を確かめる用)、
@@ -92,7 +135,8 @@ typedef enum {
 //   走り始めに毎回入れる。fault が 1 なら LOG_EV_FAULT_PC / LOG_EV_FAULT_REG も入れる。
 //   32bit の値は上位(_hi)と下位(_lo)の 16bit に分けて入れる(CSV は有効数字6桁なので)。値 = hi × 65536 + lo。
 // LOG_EV_STEP の walls: bit0 前, bit1 右, bit2 左。action: ActionType(command.h)。
-// LOG_EV_RUN_CMD の run_type: RunType(run_path.h)。LOG_EV_ROUTE_CMD(最短走行の PIVOT)の action: ActionType。
+// LOG_EV_RUN_CMD の run_type: RunType(run_path.h)。turn_v は旋回の速さを指令ごとに決めたとき(FAST RUN の
+//   TURN V が OPT)のその速さ[mm/s](種類ごとの速さのままなら 0。2026-12-01)。LOG_EV_ROUTE_CMD(最短走行の PIVOT)の action: ActionType。
 // LOG_EV_TURN_KIND の kind: 0 小回り90°(s90), 1 大回り90°(l90), 2 大回り180°(l180), 3 超信地旋回,
 //   4 斜めの 45° 入り, 5 45° 出, 6 135° 入り, 7 135° 出, 8 V90, 9 柱を回る V90(2026-11-07)。
 // LOG_EV_DIAG_TEST: 斜めの旋回の試験の形(1 45, 2 135, 3 V90, 4 V90P)と、右回り(1)か左回り(0)か。走り始めに入れる。
@@ -131,7 +175,7 @@ typedef enum {
 //   この後に MOTION_DONE が入る。
 // LOG_EV_PIVOT_SETTLE: 超信地旋回の台形が終わった後の合わせ込みの結果。ok は 1 合った / 0 打ち切った、
 //   err_deg は終わった時の角度の差(目標 − ジャイロ)、ms は台形が終わってからの時間。この後に MOTION_DONE が入る。
-// LOG_EV_RUN_TYPE の kind: 0 探索の曲がり方(0 PIVOT, 1 SMALL), 1 最短走行(0 PIVOT, 1 SMALL, 2 LARGE, 3 DIAG, 4 斜めの旋回の試験)。
+// LOG_EV_RUN_TYPE の kind: 0 探索の曲がり方(0 PIVOT, 1 SMALL), 1 最短走行(0 PIVOT, 1 SMALL, 2 LARGE, 3 DIAG, 4 斜めの旋回の試験, 5 サーキット)。
 //   2 最短走行の後の帰り道(長い走行のモード。type は 1)。
 // LOG_EV_LONG_RUN: 長い走行のモードで、何番目(1〜)・段・段の中の番号・速さ(探索: 直進とスラローム、最短走行: 直進と小回り)。
 // LOG_EV_FAST_PARAMS: 最短走行で選んだ直進の速さ・加速度・小回りの速さ・走り方(RUN_TYPE と同じ)・直進の減速度
@@ -141,7 +185,7 @@ typedef enum {
 //   走り始めに入れる(前のログでは c・d が 0)。e は使った壁の補正のビットの組み合わせ: 1 横壁追従，2 壁切れ補正，
 //   4 小回りの前壁補正，8 180° の前壁合わせ，16 エンコーダとジャイロで見た横のずれの FB を切った，
 //   32 小回りの手で足す調整(SLALOM_PRE/POST_ADJ_MM)を切った(2026-11-06 の比べるためだけ．search_0059 だけが 32 を持つ．
-//   その後この切り替えは消した)
+//   その後この切り替えは消した)，64 横のずれの FB を曲線(スラローム)の最中も効かせた(2026-11-29．最短走行だけで選ぶ)
 //   (2026-11-05 の search_0032〜0039 は 1 なら全部あり．それより前のログでは 0)。
 // LOG_EV_SEARCH_MODE: 探索の地図(1 初期化，2 flash の地図に重ねる)・行き先(1 往復，2 片道，3 全面)・アルゴリズム(1 Dijkstra，2 足立法)。
 //   探索と同じ所に入る(帰り道・最短走行では前の探索の値のまま)。

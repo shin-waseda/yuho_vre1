@@ -8,6 +8,8 @@
 #include <string.h>
 
 static bool s_mounted = false;
+static uint8_t s_seq_count;             // 連番の番号を覚えている組の数(下の「連番のファイル名」。マウントし直したら 0)
+static bool HasExt(const char *name, const char *ext);
 static bool s_file_open = false;
 static FIL s_file;
 static uint32_t s_written_total = 0; // 今開いているファイルに書けた合計(診断用)
@@ -86,6 +88,7 @@ bool SDCard_Mount(void) {
     // opt=1: 今すぐマウントする(カードの初期化まで行い、結果を返す)
     FRESULT res = f_mount(&SDFatFS, SDPath, 1);
     s_mounted = (res == FR_OK);
+    s_seq_count = 0; // カードが替わったかもしれないので、番号は数え直す
     if (!s_mounted) {
         printf("SD: mount failed (FRESULT=%d)\r\n", (int)res);
         PrintHalDiag();
@@ -113,6 +116,83 @@ static bool Exists(const char *path) {
     return f_stat(path, &fno) == FR_OK;
 }
 
+// ---- 連番のファイル名 ----
+// 2026-12-16: 番号を 1 から順に f_stat で調べていたので(番号ごとに .csv・.bin と sent/ の 4 回。1 回ごとにフォルダを
+// 頭から読む)、ログが溜まるほど開くのが遅くなっていた(最短走行の手かざしから走り出すまでに数秒)。
+// そこで、フォルダと接頭辞ごとに次の番号を覚えておく。初めて開くとき(起動後・マウントし直した後)だけ、
+// dir と sent/dir を1回ずつ読んで、使われている一番大きい番号の次から始める
+// (前と違って、途中の消した番号の空きは使わない。番号は増えるだけ)。
+#define SEQ_CACHE_MAX  8  // 覚えておく(フォルダ, 接頭辞)の組の数(探索・最短走行・帰り道などで足りる)
+#define SEQ_NAME_MAX  16
+#define SEQ_NUMBER_MAX 9999u
+typedef struct {
+    char dir[SEQ_NAME_MAX];
+    char prefix[SEQ_NAME_MAX];
+    uint32_t next; // 次に試す番号
+} SeqCache;
+static SeqCache s_seq[SEQ_CACHE_MAX];
+static uint8_t s_seq_replace = 0; // いっぱいのとき次に入れ替える所
+
+// name が prefix_NNNN.csv / .bin(N は数字)なら、その番号を返す。でなければ 0
+static uint32_t SeqNumberOf(const char *name, const char *prefix) {
+    size_t lp = strlen(prefix);
+    for (size_t k = 0; k < lp; k++) { // FAT の名前は大文字・小文字を区別しない
+        char c = name[k];
+        if (c >= 'A' && c <= 'Z') c = (char)(c - 'A' + 'a');
+        char q = prefix[k];
+        if (q >= 'A' && q <= 'Z') q = (char)(q - 'A' + 'a');
+        if (c != q) return 0;
+    }
+    if (name[lp] != '_') return 0;
+    if (!HasExt(name, "csv") && !HasExt(name, "bin")) return 0;
+    const char *d = name + lp + 1;
+    const char *end = name + strlen(name) - 4; // "." の位置
+    if (d >= end) return 0;
+    uint32_t n = 0;
+    for (; d < end; d++) {
+        if (*d < '0' || *d > '9' || n > SEQ_NUMBER_MAX) return 0;
+        n = n * 10u + (uint32_t)(*d - '0');
+    }
+    return (n <= SEQ_NUMBER_MAX) ? n : 0u; // 範囲の外の番号は数えない
+}
+
+// フォルダ path の中で、prefix_NNNN.csv / .bin の一番大きい番号(なければ 0。フォルダがなくても 0)
+static uint32_t SeqMaxIn(const char *path, const char *prefix) {
+    static DIR dir;
+    static FILINFO fno; // LFN 用に約 270 バイトあるので static に置く
+    uint32_t max = 0;
+    if (f_opendir(&dir, path) != FR_OK) return 0;
+    while (f_readdir(&dir, &fno) == FR_OK && fno.fname[0] != '\0') {
+        if (fno.fattrib & AM_DIR) continue;
+        uint32_t n = SeqNumberOf(fno.fname, prefix);
+        if (n > max) max = n;
+    }
+    f_closedir(&dir);
+    return max;
+}
+
+// (dir, prefix) の覚えている所。なければ、dir と sent/dir を読んで作る
+static SeqCache *SeqFind(const char *dir, const char *prefix) {
+    for (uint8_t i = 0; i < s_seq_count; i++) {
+        if (strcmp(s_seq[i].dir, dir) == 0 && strcmp(s_seq[i].prefix, prefix) == 0) return &s_seq[i];
+    }
+    SeqCache *c;
+    if (s_seq_count < SEQ_CACHE_MAX) {
+        c = &s_seq[s_seq_count++];
+    } else {
+        c = &s_seq[s_seq_replace];
+        s_seq_replace = (uint8_t)((s_seq_replace + 1u) % SEQ_CACHE_MAX);
+    }
+    snprintf(c->dir, sizeof(c->dir), "%s", dir);
+    snprintf(c->prefix, sizeof(c->prefix), "%s", prefix);
+    char sent_dir[SDCARD_PATH_MAX + sizeof(SDCARD_SENT_DIR)];
+    snprintf(sent_dir, sizeof(sent_dir), "%s/%s", SDCARD_SENT_DIR, dir);
+    uint32_t a = SeqMaxIn(dir, prefix);
+    uint32_t b = SeqMaxIn(sent_dir, prefix);
+    c->next = ((a > b) ? a : b) + 1u;
+    return c;
+}
+
 // dir/prefix_NNNN の番号が、ログの拡張子(.csv / .bin)のどれかで、dir か sent/dir に使われているか
 static bool NumberUsed(const char *dir, const char *prefix, uint32_t i) {
     static const char *const kExts[] = { "csv", "bin" };
@@ -132,11 +212,16 @@ bool SDCard_OpenNewSequential(const char *dir, const char *prefix, const char *e
     if (!EnsureDir(dir)) return false;
 
     char path[SDCARD_PATH_MAX];
-    // 1から順に、まだ使っていない番号を探す。送信済み(sent/へ移動済み)の番号も
+    // まだ使っていない番号を探す。送信済み(sent/へ移動済み)の番号も
     // 使用済みとみなす(でないと送信後に同じ名前が再び作られ、移動・PC保存で衝突する)。
     // 拡張子が違っても(.csv と .bin)同じ番号は使わない(PC で .bin から .csv を作ったときに、
     // 古い同じ番号の .csv とぶつからないように)。
-    for (uint32_t i = 1; i <= 9999; i++) {
+    // 探し始めは覚えている次の番号(上の「連番のファイル名」)。覚えた後に PC で足されたときのため、使われているかは今までどおり見る
+    // (ふつうは最初の番号が空いているので、f_stat 4 回で済む)
+    // 覚えた番号から上が使い切られていたら、1 から探し直す(消した番号の空きを使う。今までの探し方)
+    SeqCache *seq = SeqFind(dir, prefix);
+    uint32_t start = (seq->next <= SEQ_NUMBER_MAX) ? seq->next : 1u;
+    for (uint32_t i = start, tried = 0; tried < SEQ_NUMBER_MAX; tried++, i = (i >= SEQ_NUMBER_MAX) ? 1u : i + 1u) {
         if (NumberUsed(dir, prefix, i)) continue;
         snprintf(path, sizeof(path), "%s/%s_%04lu.%s", dir, prefix, (unsigned long)i, ext);
 
@@ -149,6 +234,7 @@ bool SDCard_OpenNewSequential(const char *dir, const char *prefix, const char *e
         }
         s_file_open = true;
         s_written_total = 0;
+        seq->next = i + 1u;
         if (path_out != NULL && path_len > 0) {
             snprintf(path_out, path_len, "%s", path);
         }

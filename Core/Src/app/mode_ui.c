@@ -1,7 +1,8 @@
 #include "app/mode_ui.h"
 
 #include <math.h>
-#include "main.h"
+#include <stdio.h>
+#include "interface/timer.h"
 #include "interface/encoder.h"
 #include "interface/button.h"
 #include "app/test_mode.h"
@@ -20,9 +21,13 @@
 #include "app/front_wall_test.h"
 #include "app/slip_turn_test.h"
 #include "app/lat_ruler_test.h"
+#include "app/fan_test.h"
+#include "app/fan_ff_run.h"
+#include "app/fan_accel.h"
 #include "app/failsafe.h"
+#include "app/control_loop.h"
 #include "app/logger.h"
-#include "interface/sdcard.h"
+#include "interface/log_store.h"
 #include "interface/sound.h"
 
 static const char *ModeName(RobotMode mode) {
@@ -56,8 +61,13 @@ static const char *ModeName(RobotMode mode) {
         case MODE_SLIP_TURN_TEST: return "SLIP";
         case MODE_DIAG_TEST:     return "DIAG";
         case MODE_PLAN_BENCH:    return "PLAN";
-        case MODE_FAST_ALL:      return "FAST_ALL";
+        case MODE_FAST_TEST:     return "FAST_TEST";
         case MODE_LAT_RULER_TEST: return "LAT_RULER";
+        case MODE_FAN_TEST:      return "FAN";
+        case MODE_PARTY_FAN:     return "PARTY_FAN";
+        case MODE_FAN_FF_RUN:    return "FAN_FF_RUN";
+        case MODE_FAN_ACCEL:     return "FAN_ACCEL";
+        case MODE_CIRCUIT:       return "CIRCUIT";
         default:               return "UNKNOWN";
     }
 }
@@ -71,8 +81,10 @@ static const RobotMode s_test_modes[] = {
 };
 static const RobotMode s_run_modes[] = {
     // SEARCH は地図・行き先・アルゴリズムなどを中で選ぶ(SearchMenu_Run)。ログ取りの走行は TEST の中で選ぶ(RunTest_Run)
-    // FAST_ALL は最短走行の制御全部乗せ(2026-11-07。前からの番号を変えないよう最後に足した)
-    MODE_SEARCH, MODE_FAST_RUN, MODE_RUN_TEST, MODE_AUTONOMOUS, MODE_FAST_ALL,
+    // 5 FAST_TEST は今回の試験の枠(params.h の FAST_TEST_* で走るだけ。選ぶものはない)。
+    // 2026-11-07 に最短走行の制御全部乗せ(FAST_ALL)として足し、2026-11-30 に試験の枠へ作り替えた(番号はそのまま)
+    // 6 CIRCUIT は支部サーキット(迷路の外周を時計回りに周回する。2026-12-20。前からの番号を変えないよう最後に足した)
+    MODE_SEARCH, MODE_FAST_RUN, MODE_RUN_TEST, MODE_AUTONOMOUS, MODE_FAST_TEST, MODE_CIRCUIT,
 };
 static const RobotMode s_sd_modes[] = {
     MODE_SD_DUMP, MODE_SD_DUMP_ALL, MODE_STREAM_TEST,
@@ -84,6 +96,11 @@ static const RobotMode s_slalom_sweep_mode[] = { MODE_SLALOM_SWEEP };
 static const RobotMode s_straight_sweep_mode[] = { MODE_STRAIGHT_SWEEP };
 static const RobotMode s_fast_sweep_mode[] = { MODE_FAST_SWEEP };
 static const RobotMode s_sensor_spin_mode[] = { MODE_SENSOR_SPIN };
+// 吸引(TEST の一覧は上限(15)なので、一番上の階層に置いた。2026-11-25)。
+// 1 FAN: 30% で回し続けて振動を測る試験(2026-12-11 までは、デューティを上げていく試験)、2 PARTY_FAN: 宴会芸を吸引ありで、
+// 3 FAN_FF_RUN: 6 区画を吸引なし・ありで交互に走り、並進の FB が足した電圧を測る(2026-12-12)、
+// 4 FAN_ACCEL: 吸引ありで並進を FF だけにして、加速 10 m/s² 固定・減速 5〜10 m/s² のどこからすべるかを見る(2026-12-12)
+static const RobotMode s_fan_modes[] = { MODE_FAN_TEST, MODE_PARTY_FAN, MODE_FAN_FF_RUN, MODE_FAN_ACCEL };
 static const float s_preset_straight_v[] = SHORTCUT_STRAIGHT_V;
 static const float s_preset_straight_acc[] = SHORTCUT_STRAIGHT_ACC;
 static const float s_preset_slalom_low[] = SHORTCUT_SLALOM_LOW;
@@ -114,6 +131,8 @@ static const ModeMenu s_menus[] = {
     { "SENSOR_SPIN",         s_sensor_spin_mode,    1u, NULL, 0u }, // 値を選ぶ所はない
     // 長い通路で 2000〜3000mm/s(2026-11-17。前からの番号を変えないよう最後に足した)
     { "STRAIGHT_SWEEP(long)", s_straight_sweep_mode, 1u, s_preset_straight_long, MENU_COUNT_OF(s_preset_straight_long) },
+    // 吸引(2026-11-25。前からの番号を変えないよう最後に足した)。中で 1 FAN(試験)/ 2 PARTY_FAN(宴会芸)を選ぶ
+    { "FAN",                  s_fan_modes,           MENU_COUNT_OF(s_fan_modes), NULL, 0u },
 };
 
 // 選んだショートカットの値と、次に使う番号
@@ -124,16 +143,16 @@ static uint8_t s_preset_next = 0u;
 
 static void WaitButtonRelease(void) {
     while (Button_IsPressed()) {
-        HAL_Delay(10);
+        Timer_DelayMs(10);
     }
-    HAL_Delay(20); // 離した直後のチャタリングを読まない
+    Timer_DelayMs(20); // 離した直後のチャタリングを読まない
 }
 
 #define SD_SAVE_OK_LIGHT_MS   500 // 保存できたときに全部点灯する時間
 #define ERROR_BLINK_HALF_MS   50  // エラーの点滅の半周期(0.1秒周期)
 
 SdSaveResult ModeUI_SaveLogToSD(void) {
-    if (!SDCard_IsMounted()) {
+    if (!LogStore_IsReady()) {
         printf("SD: not mounted, skip saving\r\n");
         return SD_SAVE_SKIPPED;
     }
@@ -145,16 +164,16 @@ SdSaveResult ModeUI_SaveLogToSD(void) {
     }
     printf("SD: saved %s\r\n", path);
     Sound_LogSaved();
-    LED_SetDirectPattern(LED_DIRECT_ALL);
-    HAL_Delay(SD_SAVE_OK_LIGHT_MS);
-    LED_SetDirectPattern(0x00u);
+    Indicator_SetStatus(IND_ALL);
+    Timer_DelayMs(SD_SAVE_OK_LIGHT_MS);
+    Indicator_SetStatus(IND_NONE);
     return SD_SAVE_OK;
 }
 
 // ボタンが押されたら(チャタリングを除いて)true
 static bool ButtonClicked(void) {
     if (!Button_IsPressed()) return false;
-    HAL_Delay(20);
+    Timer_DelayMs(20);
     return Button_IsPressed();
 }
 
@@ -162,30 +181,30 @@ void ModeUI_WaitClick(void) {
     while (1) {
         if (FailSafe_IsTripped()) FailSafe_Halt();
         if (ButtonClicked()) break;
-        HAL_Delay(10);
+        Timer_DelayMs(10);
     }
     WaitButtonRelease();
 }
 
-void ModeUI_WaitClickBlinking(uint8_t leds) {
+void ModeUI_WaitClickBlinking(IndStatus leds) {
     bool on = false;
-    uint32_t last_toggle = HAL_GetTick() - ERROR_BLINK_HALF_MS; // すぐ1回目を点ける
+    uint32_t last_toggle = Timer_GetMs() - ERROR_BLINK_HALF_MS; // すぐ1回目を点ける
     while (1) {
         if (FailSafe_IsTripped()) FailSafe_Halt(); // フェイルセーフの表示に切り替わる
         if (ButtonClicked()) break;
-        if (HAL_GetTick() - last_toggle >= ERROR_BLINK_HALF_MS) {
+        if (Timer_GetMs() - last_toggle >= ERROR_BLINK_HALF_MS) {
             last_toggle += ERROR_BLINK_HALF_MS;
             on = !on;
-            LED_SetDirectPattern(on ? leds : 0x00u);
+            Indicator_SetStatus(on ? leds : IND_NONE);
         }
-        HAL_Delay(1);
+        Timer_DelayMs(1);
     }
-    LED_SetDirectPattern(0x00u);
+    Indicator_SetStatus(IND_NONE);
     WaitButtonRelease();
 }
 
 bool ModeUI_WaitHandStartOrClick(void) {
-    uint32_t above_since = HAL_GetTick();
+    uint32_t above_since = Timer_GetMs();
     while (1) {
         if (FailSafe_IsTripped()) FailSafe_Halt();
         if (ButtonClicked()) {
@@ -193,68 +212,62 @@ bool ModeUI_WaitHandStartOrClick(void) {
             return true;
         }
         if (ad_fl <= SENSOR_START_THRESHOLD) {
-            above_since = HAL_GetTick();
-        } else if (HAL_GetTick() - above_since >= SENSOR_START_HOLD_MS) {
+            above_since = Timer_GetMs();
+        } else if (Timer_GetMs() - above_since >= SENSOR_START_HOLD_MS) {
             break;
         }
-        HAL_Delay(1);
+        Timer_DelayMs(1);
     }
     // 手をかざした: 離すまで待つ(ModeUI_WaitHandStart と同じ)
     printf("hand detected (FL:%u)\r\n", ad_fl);
-    LED_SetDirectPattern(LED_FRONT_LEFT);
+    Indicator_SetStatus(IND_HAND);
     while (ad_fl > SENSOR_START_THRESHOLD) {
         if (FailSafe_IsTripped()) FailSafe_Halt();
-        HAL_Delay(1);
+        Timer_DelayMs(1);
     }
-    LED_SetDirectPattern(0x00u);
+    Indicator_SetStatus(IND_NONE);
     return false;
 }
 
 void ModeUI_WaitHandStart(void) {
     // かざす: 左前のセンサーがしきい値を続けて超えるまで待つ
-    uint32_t above_since = HAL_GetTick();
+    uint32_t above_since = Timer_GetMs();
     while (1) {
         if (FailSafe_IsTripped()) FailSafe_Halt();
         if (ad_fl <= SENSOR_START_THRESHOLD) {
-            above_since = HAL_GetTick();
-        } else if (HAL_GetTick() - above_since >= SENSOR_START_HOLD_MS) {
+            above_since = Timer_GetMs();
+        } else if (Timer_GetMs() - above_since >= SENSOR_START_HOLD_MS) {
             break;
         }
-        HAL_Delay(1);
+        Timer_DelayMs(1);
     }
     printf("hand detected (FL:%u)\r\n", ad_fl); // しきい値を見直すときの目安
-    LED_SetDirectPattern(LED_FRONT_LEFT);
+    Indicator_SetStatus(IND_HAND);
 
     // 離す: しきい値を下回るまで待つ
     while (ad_fl > SENSOR_START_THRESHOLD) {
         if (FailSafe_IsTripped()) FailSafe_Halt();
-        HAL_Delay(1);
+        Timer_DelayMs(1);
     }
-    LED_SetDirectPattern(0x00u);
+    Indicator_SetStatus(IND_NONE);
 }
 
-// 2個点灯の窓をずらして表示するため、窓が収まる項目数に制限する。
-// (番号n はLED n, n+1を使うので、最大の番号は LED_SHIFT_COUNT-1)
-#define SELECT_MAX_ITEMS (LED_SHIFT_COUNT - 1)
+// 項目の数は、Indicator_ShowSelect で出せる数(INDICATOR_SELECT_MAX、params.h)までにする。
+#define SELECT_MAX_ITEMS INDICATOR_SELECT_MAX
 _Static_assert(MENU_COUNT_OF(s_menus) <= SELECT_MAX_ITEMS, "too many top menus for shift LED display");
 _Static_assert(MENU_COUNT_OF(s_test_modes) <= SELECT_MAX_ITEMS, "too many TEST modes for shift LED display");
 _Static_assert(MENU_COUNT_OF(s_sd_modes) <= SELECT_MAX_ITEMS, "too many SD modes for shift LED display");
 _Static_assert(MENU_COUNT_OF(s_run_modes) <= SELECT_MAX_ITEMS, "too many RUN modes for shift LED display");
 
-// 今選んでいる項目をLEDで示す。番号は1始まり(index 0 が 1番)で、番号n はLED n, n+1 の2個点灯。
-// 例: 1番→LED1,2 / 2番→LED2,3
+// 今選んでいる項目をLEDで示す(index 0 が 1番。yuho は番号n をLED n, n+1 の2個点灯で出す)。
 static void ShowIndex(uint8_t index) {
-    LED_SetShiftPattern((uint16_t)(0x3u << index));
+    Indicator_ShowSelect(index);
 }
 
 // 値(速さなど)を選んでいるときの表示: 番号n なら LED1〜n を点ける棒グラフ(1番が一番遅い値)。
 static void ShowValueIndex(uint8_t index) {
-    LED_SetShiftPattern((uint16_t)((1u << (index + 1u)) - 1u));
+    Indicator_ShowCount((uint8_t)(index + 1u));
 }
-
-// U6のはんだ不良対策で、確実に光るLED1〜7(D23〜D17)だけを使う。
-// 基板修理後はLED_SHIFT_COUNTに戻してよい。
-#define MODE_UI_BAR_LED_COUNT 7
 
 void ModeUI_ShowBattery(float vbat, uint32_t hold_ms) {
     float ratio = (vbat - FAILSAFE_LOW_VOLTAGE_V) / (BATTERY_FULL_V - FAILSAFE_LOW_VOLTAGE_V);
@@ -268,8 +281,8 @@ void ModeUI_ShowBattery(float vbat, uint32_t hold_ms) {
         if (n > MODE_UI_BAR_LED_COUNT) n = MODE_UI_BAR_LED_COUNT;
     }
 
-    LED_SetShiftPattern((uint16_t)((1u << n) - 1u));
-    HAL_Delay(hold_ms);
+    Indicator_ShowCount((uint8_t)n);
+    Timer_DelayMs(hold_ms);
 }
 
 // 選んでいる項目の表示(UART と LED と音)。番号は1始まりで出す(音は 1 番がド、2 番がレ、…)。
@@ -306,7 +319,7 @@ static uint8_t SelectIndex(uint8_t count, uint8_t start) {
 
     while (1) {
         if (Button_IsPressed()) {
-            HAL_Delay(20);
+            Timer_DelayMs(20);
             if (Button_IsPressed()) {
                 break;
             }
@@ -328,7 +341,7 @@ static uint8_t SelectIndex(uint8_t count, uint8_t start) {
             ShowItem(index);
         }
 
-        HAL_Delay(10);
+        Timer_DelayMs(10);
     }
 
     // 決定のボタンを離すまで待つ。でないと次の階層や各モードの最初のボタン待ちが、
@@ -384,7 +397,7 @@ float ModeUI_SelectValueFrom(const char *name, const char *unit, const float *va
     if (start >= count) start = 0u;
     uint8_t i = SelectIndex(count, start); // ModeUI_SelectValue は1番(一番遅い値)から始める
     s_show_values = NULL;
-    LED_SetShiftPattern(0x0000u);
+    Indicator_ClearNumber();
     printf("%s: %.0f %s\r\n", name, values[i], unit);
     return values[i];
 }
@@ -406,6 +419,16 @@ static void RunTest_Run(void) {
 }
 
 void ModeUI_Run(RobotMode mode) {
+    // 横のずれの FB を曲線の最中も効かせる選び(最短走行の LAT IN TURN)は、そのモードの中だけのもの。
+    // 探索・最短走行は走り出す前に選んだ値を入れ直す(StartRunBegin)。ここで戻しておかないと、最短走行の後に
+    // スラローム・スリップの試験を走らせたときに効いたまま残り、滑りの測り方が変わってしまう(2026-11-29)
+    App_SetLateralInTurn(false);
+    // 並進の速度の FB はいつも使う(切る口は 12-12 の FAN_FF_RUN の初めの形で使った。今はどのモードも切らない)。
+    // 切るモードを作っても、途中で止まって次のモードに残らないように戻しておく
+    App_SetVelocityFeedback(true);
+    App_SetStraightFF(false, 0.0f, 0.0f); // 吸引ありの FF も同じ(FAN の 4 FAN_ACCEL の中だけ。2026-12-12)
+    App_SetSuctionModel(false);            // 吸引ありのモデル(最短走行で SUCTION を選んだときだけ。2026-12-12)
+
     switch (mode) {
         case MODE_SENSOR:
             TestMode_Run();
@@ -434,8 +457,8 @@ void ModeUI_Run(RobotMode mode) {
         case MODE_FAST_RUN:
             FastRun_Run();
             break;
-        case MODE_FAST_ALL:
-            FastAll_Run();
+        case MODE_FAST_TEST:
+            FastTest_Run();
             break;
         case MODE_PARTY:
             PartyMode_Run();
@@ -499,6 +522,21 @@ void ModeUI_Run(RobotMode mode) {
             break;
         case MODE_PLAN_BENCH:
             PlanBench_Run();
+            break;
+        case MODE_FAN_TEST:
+            FanTest_Run();
+            break;
+        case MODE_PARTY_FAN:
+            PartyFan_Run();
+            break;
+        case MODE_FAN_FF_RUN:
+            FanFfRun_Run();
+            break;
+        case MODE_FAN_ACCEL:
+            FanAccel_Run();
+            break;
+        case MODE_CIRCUIT:
+            CircuitRun_Run();
             break;
         default:
             break;

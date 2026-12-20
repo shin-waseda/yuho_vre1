@@ -4,16 +4,20 @@
 
 #include "global.h"
 
-#include "interface/led.h"
+#include "interface/indicator.h"
 #include "interface/uart.h"
 #include "robot_state.h"
 
 // 実行するモード(メニューの末端)。メニューの階層と並び順は mode_ui.c の表で決める。
 //   RUN : SEARCH(地図・行き先・アルゴリズム・速さなどを選ぶ) / FAST(最短走行) /
-//         TEST(ログ取りの走行: FAST_SWEEP / SEARCH_SPIN / FAST_BANDS / LONG_LOG / SLIP / LAT_RULER / DIAG / PLAN) / AUTO(自立賞)
+//         TEST(ログ取りの走行: FAST_SWEEP / SEARCH_SPIN / FAST_BANDS / LONG_LOG / SLIP / LAT_RULER / DIAG / PLAN) / AUTO(自立賞) /
+//         CIRCUIT(支部サーキット: 迷路の外周を時計回りに周回する)
 //   TEST: SENSOR / SENSOR_LOG / VEL_PID / STRAIGHT / PIVOT / SLALOM / LED_TEST / PARTY /
 //         LONG_LOG / SLALOM_SWEEP / STRAIGHT_SWEEP / SENSOR_SPIN / CAMERA_LED / GYRO_SCALE / FRONT_WALL
 //   SD  : DUMP / DUMP_ALL / STREAM_TEST
+//   FAN : 一番上の階層の 12。1 吸引ファンの試験 / 2 宴会芸を吸引ありで(PARTY_FAN) /
+//         3 直進を吸引なし・ありで走り、並進の FB の電圧を測る(FAN_FF_RUN) /
+//         4 吸引ありの加減速の限界(FAN_ACCEL)
 //   4〜9: ログ取りのモードへのショートカット(選ぶとすぐ決まる。FAST_SWEEP 以外は値も params.h の SHORTCUT_* で決まっていて選ばない)
 //         4 STRAIGHT_SWEEP(v)，5 STRAIGHT_SWEEP(acc)，6 SLALOM_SWEEP(low)，7 SLALOM_SWEEP(high)，8 FAST_SWEEP，9 LONG_LOG，
 //         10 SENSOR_SPIN，11 STRAIGHT_SWEEP(long)
@@ -45,10 +49,17 @@ typedef enum {
     MODE_GYRO_SCALE_TEST, // ジャイロの倍率の試験(前の壁を見ながら左右に何回も回る)
     MODE_FRONT_WALL_TEST, // 前壁の物差しの試験(FW1 止めて測る / FW2 走って測る)
     MODE_SLIP_TURN_TEST,  // 小回りの滑りを止めて測る試験(T1 小回り 1 回 / T2 右 → 左)
-    MODE_FAST_ALL,        // 最短走行の制御全部乗せ(横壁追従・壁切れ補正・小回りの前壁補正・ゴールの前壁合わせ)
+    // 今回の試験(RUN の 5)。値を選ばず params.h の FAST_TEST_* で走るだけの枠。2026-11-30 にユーザーの依頼で
+    // 最短走行の制御全部乗せ(FAST_ALL)から作り替えた。番号は変えていないので、11-30 より前のログのこの番号は FAST_ALL
+    MODE_FAST_TEST,
     MODE_LAT_RULER_TEST,  // 横の物差しの試験(区画の中で横に 5mm ずつ寄って、止まって横のセンサーを読む。RUN の TEST の 6)
     MODE_DIAG_TEST,       // 斜めの旋回の試験(45°・135°・V90・柱を回る V90 を1つ走る。RUN の TEST の 7)
     MODE_PLAN_BENCH,      // 経路の計算時間の試験(モーターは動かさない。RUN の TEST の 8)
+    MODE_FAN_TEST,        // 吸引ファンの試験(30% で回し続け、ジャイロ・加速度の振動を 1kHz で SD へ残す。モーターは動かさない)
+    MODE_PARTY_FAN,       // 宴会芸を吸引ありで(向き・前後の位置を保ちながら PARTY_FAN_DUTY_PCT で回す)
+    MODE_FAN_FF_RUN,      // 6 区画を吸引なし・ありで交互に走り、並進の FB が足した電圧を測る(吸引でモデルがどれだけずれるか。2026-12-12)
+    MODE_FAN_ACCEL,       // 吸引ありで並進を FF だけにして、加速 10 固定・減速 5〜10 m/s² のどこからすべるかを見る(16 区画。2026-12-12)
+    MODE_CIRCUIT,         // サーキット(支部サーキット。迷路の外周を時計回りに 2 周する。RUN の 6。2026-12-20)
     MODE_COUNT
 } RobotMode;
 
@@ -86,19 +97,16 @@ typedef enum {
 // 試験モードの走行後、記録したログをSDカードへ保存し(バイナリ .bin)、結果をUARTに出す。
 // 成功ならマイコン直結のLED全部を0.5秒点灯して消す(ブロッキング)。
 // 失敗のときはLEDを変えずに SD_SAVE_FAILED を返すので、呼び出し側が
-// 次のボタン待ちを ModeUI_WaitClickBlinking(MODE_UI_LED_SD_ERROR) にして知らせる。
+// 次のボタン待ちを ModeUI_WaitClickBlinking(IND_LOG_ERROR) にして知らせる。
 SdSaveResult ModeUI_SaveLogToSD(void);
-
-// SDへの保存の失敗を知らせる直結LED(左後ろ = LED_6)
-#define MODE_UI_LED_SD_ERROR LED_REAR_LEFT
 
 // ボタンが押されて離されるまで待つ(チャタリング除去付き)。
 // 待っている間にフェイルセーフが発動したらFailSafe_Halt()へ入る(戻らない)。
 void ModeUI_WaitClick(void);
 
-// ModeUI_WaitClick() と同じだが、待っている間マイコン直結のLED(leds のビット。led.h の
-// LED_FRONT_RIGHT など)を0.1秒周期で点滅させる(エラー表示)。押されたらLEDを消して戻る。
-void ModeUI_WaitClickBlinking(uint8_t leds);
+// ModeUI_WaitClick() と同じだが、待っている間 状態のランプ(leds。interface/indicator.h の
+// IND_LOG_ERROR など)を0.1秒周期で点滅させる(エラー表示)。押されたらLEDを消して戻る。
+void ModeUI_WaitClickBlinking(IndStatus leds);
 
 // 非接触スタート。左前の壁センサー(FL)に手をかざして(SENSOR_START_THRESHOLD を
 // SENSOR_START_HOLD_MS 続けて超える)、離すまで待つ。かざしている間は左前の直結LEDを点ける。
