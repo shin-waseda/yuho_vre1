@@ -22,7 +22,11 @@ void Fan_Init(void);
 
 // デューティを決める[%]。0 で止まる。100 より大きい値は 100 に丸める。
 void Fan_SetDuty(uint32_t duty_pct);
-uint32_t Fan_GetDuty(void);
+uint32_t Fan_GetDuty(void); // [%](0.1% 単位で覚えているものを丸めた値)
+
+// デューティを 0.1% 単位(‰、0〜1000)で決める。ISR からも呼べる(電圧を一定にするとき、app/control_loop が毎 tick 呼ぶ)
+void Fan_SetDutyPermille(uint32_t duty_pm);
+uint32_t Fan_GetDutyPermille(void);
 
 void Fan_Stop(void); // Fan_SetDuty(0) と同じ
 

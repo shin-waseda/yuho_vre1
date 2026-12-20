@@ -10,11 +10,14 @@
 
 // 実行するモード(メニューの末端)。メニューの階層と並び順は mode_ui.c の表で決める。
 //   RUN : SEARCH(地図・行き先・アルゴリズム・速さなどを選ぶ) / FAST(最短走行) /
-//         TEST(ログ取りの走行: FAST_SWEEP / SEARCH_SPIN / FAST_BANDS / LONG_LOG / SLIP / LAT_RULER / DIAG / PLAN) / AUTO(自立賞)
+//         TEST(ログ取りの走行: FAST_SWEEP / SEARCH_SPIN / FAST_BANDS / LONG_LOG / SLIP / LAT_RULER / DIAG / PLAN) / AUTO(自立賞) /
+//         CIRCUIT(支部サーキット: 迷路の外周を時計回りに周回する)
 //   TEST: SENSOR / SENSOR_LOG / VEL_PID / STRAIGHT / PIVOT / SLALOM / LED_TEST / PARTY /
 //         LONG_LOG / SLALOM_SWEEP / STRAIGHT_SWEEP / SENSOR_SPIN / CAMERA_LED / GYRO_SCALE / FRONT_WALL
 //   SD  : DUMP / DUMP_ALL / STREAM_TEST
-//   FAN : 一番上の階層の 12。1 吸引ファンの試験 / 2 宴会芸を吸引ありで(PARTY_FAN)
+//   FAN : 一番上の階層の 12。1 吸引ファンの試験 / 2 宴会芸を吸引ありで(PARTY_FAN) /
+//         3 直進を吸引なし・ありで走り、並進の FB の電圧を測る(FAN_FF_RUN) /
+//         4 吸引ありの加減速の限界(FAN_ACCEL)
 //   4〜9: ログ取りのモードへのショートカット(選ぶとすぐ決まる。FAST_SWEEP 以外は値も params.h の SHORTCUT_* で決まっていて選ばない)
 //         4 STRAIGHT_SWEEP(v)，5 STRAIGHT_SWEEP(acc)，6 SLALOM_SWEEP(low)，7 SLALOM_SWEEP(high)，8 FAST_SWEEP，9 LONG_LOG，
 //         10 SENSOR_SPIN，11 STRAIGHT_SWEEP(long)
@@ -52,8 +55,11 @@ typedef enum {
     MODE_LAT_RULER_TEST,  // 横の物差しの試験(区画の中で横に 5mm ずつ寄って、止まって横のセンサーを読む。RUN の TEST の 6)
     MODE_DIAG_TEST,       // 斜めの旋回の試験(45°・135°・V90・柱を回る V90 を1つ走る。RUN の TEST の 7)
     MODE_PLAN_BENCH,      // 経路の計算時間の試験(モーターは動かさない。RUN の TEST の 8)
-    MODE_FAN_TEST,        // 吸引ファンの試験(デューティを 10% ずつ上げ、電圧の下がりと振動を測る。モーターは動かさない)
+    MODE_FAN_TEST,        // 吸引ファンの試験(30% で回し続け、ジャイロ・加速度の振動を 1kHz で SD へ残す。モーターは動かさない)
     MODE_PARTY_FAN,       // 宴会芸を吸引ありで(向き・前後の位置を保ちながら PARTY_FAN_DUTY_PCT で回す)
+    MODE_FAN_FF_RUN,      // 6 区画を吸引なし・ありで交互に走り、並進の FB が足した電圧を測る(吸引でモデルがどれだけずれるか。2026-12-12)
+    MODE_FAN_ACCEL,       // 吸引ありで並進を FF だけにして、加速 10 固定・減速 5〜10 m/s² のどこからすべるかを見る(16 区画。2026-12-12)
+    MODE_CIRCUIT,         // サーキット(支部サーキット。迷路の外周を時計回りに 2 周する。RUN の 6。2026-12-20)
     MODE_COUNT
 } RobotMode;
 

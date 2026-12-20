@@ -129,6 +129,11 @@ static const float kRulerExtraMm[] = { -10.0f, 0.0f, 10.0f, 20.0f };
 
 // CAMERA(2026-11-20): true の間は、止まって保存した後に直結の LED_1〜6 だけを点けて、ボタンが押されるまで待つ(真上から写真を撮る)
 static bool s_camera = false;
+// CAMERA を吸引ありで走るか(2026-12-13)。1 本ごとに、ゼロ点を測った後に電圧一定(SUCTION_FAN_V)で回して SUCTION_SPINUP_MS
+// 待ってから走り、止まって前壁を読んだらファンを止める(写真はファンを止めてから撮る)。吸引ありのモデルは使わない(K を測るため)。
+// ログは slip_fan/ に入れる(名前は吸引なしと同じ slip<kind>_<速さ>_NNNN)
+static bool s_suction = false;
+#define SLIP_FAN_SPINDOWN_MS 1000 // ファンを止めてから制御を切るまで(羽根の反トルクが収まるまで、止まった所を保つ)
 static float s_accel = SLIP_ACCEL; // 直進の加速度・減速度(CAMERA の間だけ SLIP_CAMERA_ACCEL)
 // CAMERA の速さ(50 刻み、横加速度 1G 未満まで。tools/camera/analyze_slip_camera.m の並びと合わせる)。1 つの速さで 1 本ずつ
 // (K の誤差は本数の平方根でしか減らないので、同じ速さをくり返すより速さを増やす)。横加速度: 小回り 750 で 0.90G、
@@ -425,7 +430,7 @@ static void SetupLogger(int kind, float v) {
     const ControlDebug *d = App_GetControlDebug();
     snprintf(s_file_name, sizeof(s_file_name), "slip%d_%03d", kind, (int)v);
     Logger_Init();
-    Logger_SetDirName("slip");
+    Logger_SetDirName(s_suction ? "slip_fan" : "slip");
     Logger_SetFileName(s_file_name);
     Logger_AddField("target", &d->target_mm_s);
     Logger_AddField("pos_ref", &d->pos_ref);
@@ -775,11 +780,29 @@ static bool RunOneByHand(uint32_t run, int kind, float v) {
     WaitHandShowingPlace(place, changed);
     Timer_DelayMs(SLIP_START_DELAY_MS - GYRO_RECAL_MS); // 手を離す時間
     SetupLogger(kind, v);
-    BeginAtStart();
+    BeginAtStart(); // ゼロ点はここでファンを止めて測る
+    if (s_suction) {
+        // 位置を保ったまま回して待つ(待つ間は記録しない)
+        App_SetFanVoltage(SUCTION_FAN_V);
+        uint32_t t0 = Timer_GetMs();
+        while (Timer_GetMs() - t0 < SUCTION_SPINUP_MS) {
+            if (FailSafe_IsTripped()) FailSafe_Halt(); // FailSafe_Halt でファンも止まる
+            Timer_DelayMs(1);
+        }
+    }
     Logger_Start();
     StopMeasure m;
     bool ok = RunOnce(kind, v, &m);
     Logger_Stop();
+    if (s_suction) {
+        // 止まった所を保ったままファンを止める(写真はファンを止めてから撮る)
+        App_SetFanVoltage(0.0f);
+        uint32_t t0 = Timer_GetMs();
+        while (Timer_GetMs() - t0 < SLIP_FAN_SPINDOWN_MS) {
+            if (FailSafe_IsTripped()) FailSafe_Halt();
+            Timer_DelayMs(1);
+        }
+    }
     EndControl(); // モーターを止めてから保存する(FW2 と同じ)
     if (ok) {
         printf("#%lu %s v %.0f: stop %.1f enc %.1f | FL %.1f FR %.1f FL+FR %.1f (sd %.1f) FL-FR %+.1f | "
@@ -872,6 +895,10 @@ void SlipTurnTest_Run(void) {
         // (補正のかけ方の確かめ。50 刻みの 1 つおき = 100 刻み)を選ぶ。R を遅い順に全部 → L を遅い順に全部
         static const float kTypes[] = { 1.0f, 2.0f, 3.0f, 4.0f };
         int type = (int)ModeUI_SelectValue("CAMERA(1 TURN 2 LARGE90 3 LARGE180 4 DIAG)", "", kTypes, 4u, 1.0f);
+        // 吸引(2026-12-13)。回さずに決めると吸引なし。吸引ありはファン 2.4V 一定で 1 本ごとに回し、ログは slip_fan/ に入れる
+        static const float kSuction[] = { 1.0f, 2.0f };
+        s_suction = (ModeUI_SelectValue("SUCTION(1 OFF 2 ON)", "", kSuction, 2u, 1.0f) == 2.0f);
+        printf("SLIP CAMERA: suction %s\r\n", s_suction ? "ON (fan 2.4 V each run, no suction model, log in slip_fan/)" : "OFF");
         if (type == 4) {
             static const float kShapes[] = { 1.0f, 2.0f, 3.0f, 4.0f };
             static const float kTwo[] = { 1.0f, 2.0f };
@@ -905,6 +932,7 @@ void SlipTurnTest_Run(void) {
                 }
             }
             s_camera = false;
+            s_suction = false;
             s_accel = SLIP_ACCEL;
             App_SetSlipModel(true);
             if (!ok) return;
@@ -932,6 +960,7 @@ void SlipTurnTest_Run(void) {
             }
         }
         s_camera = false;
+        s_suction = false;
         s_accel = SLIP_ACCEL;
         App_SetSlipModel(true);
         if (!ok) return;

@@ -28,6 +28,8 @@ void RunLog_Setup(const char *dir, const char *file, uint32_t decimation) {
     Logger_AddField("ff_l", &d->ff_l);
     Logger_AddField("ff_r", &d->ff_r);
     Logger_AddField("i_s", &d->i_s);
+    Logger_AddField("fb_s", &d->fb_s); // 並進の FB 全体(P + I)。吸引でモデルが足りない分を見る(2026-12-12。これで 42 列)
+    Logger_AddField("fan_duty", &d->fan_duty); // 吸引ファンのデューティ[%](電圧一定で電池に合わせて動く。2026-12-12。43 列)
     // 回転
     Logger_AddField("omega_ref", &d->target_omega_dps);
     Logger_AddField("gyro_z", &d->gyro_z_dps);

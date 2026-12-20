@@ -56,6 +56,11 @@ float App_GetTargetDistance(void);
 // (宴会芸モードのように、向きだけ保ちたいときに false にする)
 void App_SetPositionHold(bool en);
 
+// 位置のループの補正だけを止めるか(2026-12-20)。起動時は false。App_SetPositionHold(false) と違い、目標の位置は
+// 今の位置に合わせず残す。最短走行のゴールの 180° の間に使う: 止まったまま回ると、横のずれが向きとともに前後のずれに
+// 変わり、位置のループが車輪を回して機体が前後へ出てしまうため。止めをやめると、残ったずれは次に走るときに直す
+void App_SetPositionFreeze(bool en);
+
 // 横壁追従(logic/control/wall_control)を使うかどうか。起動時は false。直進している間だけ効く。
 // 探索で補正を選んだとき、境界から境界への直進の間だけ true にする(変わったら LOG_EV_WALL_CTRL)。
 // 横壁追従のずらしは、横のずれの FB のずらしと足して目標の向きに足す。
@@ -77,6 +82,31 @@ void App_SetLateralInTurn(bool en);
 // false の間は K を 0 として扱い、機体は滑りを知らずに走る(SLIP の CAMERA で K を測るため。2026-11-20)。
 // 制御を止めている間に切り替える(走っている途中で変えると β が跳ぶ)。SLIP_ESTIMATION_ENABLE が 0 なら効かない
 void App_SetSlipModel(bool en);
+
+// 並進の速度の FB(PI)を使うかどうか。起動時は true。false の間は並進を FF(モデルの逆)だけで出し、
+// 積分は 0 に捨て続ける(位置のループも並進の FB の目標を通して効くので、一緒に効かなくなる)。旋回の FB はそのまま。
+// 12-12 に FAN_FF_RUN(12 FAN の 3)の初めの形で使った(吸引ありは FF が足りずフェイルセーフで止まったので、
+// 今は FB をつけたまま走る形になり、どのモードも使っていない)。ModeUI_Run() の先頭で true に戻る
+void App_SetVelocityFeedback(bool en);
+
+// 並進の FF の V0・B を差し替えるかどうか。起動時は false(params.h の MODEL_V0・MODEL_B)。true の間は
+// V_s,ff = MODEL_A·v + v0·sgn(v) + b·a + MODEL_C·v·ω² にする(吸引ありの値を入れる。A・C はそのまま)。
+// 吸引ありの加減速の限界の試験(12 FAN の 4)で使う(2026-12-12)。ModeUI_Run() の先頭で false に戻る
+void App_SetStraightFF(bool en, float v0, float b);
+
+// 吸引ありのモデルを使うかどうか(起動時は false)。true の間は:
+//   並進の FF の V0・B を MODEL_V0_SUCTION・MODEL_B_SUCTION に(App_SetStraightFF と同じ)、
+//   推定と目標の向きに入れる滑りの K を SLALOM_SLIP_K × SUCTION_SLIP_K_SCALE に、
+//   旋回の FF のこする分 F を SUCTION_TURN_F_SCALE 倍にする(どれもファン 2.4V 一定での定数。2026-12-13 に k_load から出す形をやめた)。
+// 吸引ありの最短走行(RUN の FAST・FAST_TEST で SUCTION を選んだとき)で使う(2026-12-12)。ModeUI_Run() の先頭で false に戻る。
+// 小回りの形の前後のずらし(logic/control/slalom.c、mouse_core)は SLALOM_SLIP_K のまま(共通のリポジトリなので変えていない)
+void App_SetSuctionModel(bool en);
+
+// 吸引ファンを電圧一定で回す(volt > 0)/止める(0)。回している間は制御の ISR が毎 tick、
+// デューティ = volt ÷ 電池の電圧(平滑化した値)にする(電池が減っても吸引が弱まらないように。2026-12-12)。
+// フェイルセーフが働くと止まる。Fan_SetDuty で直接回すのとは別(こちらで回したら、こちらで止める)
+void App_SetFanVoltage(float volt);
+float App_GetFanVoltage(void);
 
 // モーターの出力だけを 0 にする(true)/戻す(false)。制御の状態(目標の距離・向き・位置・積分)はそのまま。
 // 走っている途中で止まって flash を書くときに使う(flash を消している間は CPU が止まって制御の割り込みが回らず、
@@ -149,6 +179,9 @@ typedef struct {
     float pwm_l, pwm_r;
     float ff_l, ff_r;  // 車輪ごとの FF[V](V_s,ff ∓ V_d,ff．モデルの逆)
     float i_s;         // 並進の FB の I 項[V]
+    float fb_s;        // 並進の FB 全体[V](P + I。FF に足した分 = モデルの足りない分。2026-12-12)
+    float sat_l, sat_r; // PWM が上限で切られた tick の数(制御を有効にした所から数え直す。2026-12-12)
+    float fan_duty;     // 吸引ファンのデューティ[%](0.1% 単位。2026-12-12)
     float fb_d;        // 旋回の FB[V](V_d に足した分)
     float vbat;        // フィルタ後の電池電圧[V]
     float target_omega_dps; // 目標角速度(プロファイル)

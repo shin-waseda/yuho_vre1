@@ -7,6 +7,7 @@
 #include "interface/motor.h"
 #include "interface/gyro.h"
 #include "interface/battery.h"
+#include "interface/fan.h"
 #include "logic/state_estimation/kinematics.h"
 #include "logic/state_estimation/imu.h"
 #include "logic/state_estimation/gyro_bias.h"
@@ -38,6 +39,8 @@ static float s_angle_ref_deg = 0.0f;
 static float s_pos_ref_mm = 0.0f;
 static float s_dist_mm = 0.0f;
 static volatile bool s_position_hold = true; // メインが書き、ISRが読む
+// 位置のループの補正だけを止める(目標の位置は残す。App_SetPositionFreeze。2026-12-20)
+static volatile bool s_position_freeze = false;
 static volatile bool s_output_paused = false; // モーターの出力だけを 0 にする(App_SetOutputPaused)。メインが書き、ISRが読む
 
 // 横のずれの FB。目標の位置と推定の位置[mm](向き 0 を +x、左を +y)。目標の距離と同じく、
@@ -59,6 +62,17 @@ static WallControl s_wall;
 static volatile bool s_wall_ctrl_on = false; // メインが書き、ISRが読む
 static volatile bool s_lat_ctrl_on = true;   // 横のずれの FB を使うか(メインが書き、ISRが読む)
 static volatile bool s_lat_in_turn = false;  // 横のずれの FB を曲線の最中も効かせるか(同じ。2026-11-29)
+static volatile bool s_vs_fb_on = true;      // 並進の速度の FB(PI)を使うか(同じ。吸引の FF だけの直進の試験。2026-12-12)
+// 並進の FF の V0・B を差し替えるか(吸引ありの値。メインが書き、ISR が読む。2026-12-12)
+static volatile bool s_ff_ovr_on = false;
+static volatile float s_ff_ovr_v0 = 0.0f;
+static volatile float s_ff_ovr_b = 0.0f;
+// 吸引ファンにかける電圧[V](0 なら電圧を一定にしない。メインが書き、ISR がデューティを毎 tick 作り直す。2026-12-12)
+static volatile float s_fan_volt = 0.0f;
+// 吸引ありのモデル(滑りの K と旋回のこする分 F に、ファン 2.4V 一定での定数を掛ける。メインが書き、ISR が読む。2026-12-12)
+static volatile bool s_suction_model_on = false;
+// PWM が上限(PWM_MAX)で切られた tick の数(制御を有効にした所から数え直す。ログ用)
+static uint32_t s_sat_l = 0u, s_sat_r = 0u;
 static bool s_wall_active = false;           // 前のtickで横壁追従を動かしていたか
 static float s_wall_ofs_deg = 0.0f;          // 目標の向きに足す横壁追従のずらし[deg]
 // 補正で前後の位置を直した量の合計[mm](ログ用。メインも ISR も足す)
@@ -285,6 +299,10 @@ void App_SetPositionHold(bool en) {
     s_position_hold = en;
 }
 
+void App_SetPositionFreeze(bool en) {
+    s_position_freeze = en;
+}
+
 void App_SetWallControl(bool en) {
     if (en != s_wall_ctrl_on) Logger_Event(LOG_EV_WALL_CTRL, en ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
     s_wall_ctrl_on = en;
@@ -300,6 +318,45 @@ void App_SetLateralInTurn(bool en) {
 
 void App_SetSlipModel(bool en) {
     s_slip_model_on = en;
+}
+
+void App_SetVelocityFeedback(bool en) {
+    s_vs_fb_on = en;
+}
+
+void App_SetStraightFF(bool en, float v0, float b) {
+    s_ff_ovr_on = false; // 値を書き換える間は使わない(ISR が途中の値を読まないように)
+    s_ff_ovr_v0 = v0;
+    s_ff_ovr_b = b;
+    s_ff_ovr_on = en;
+}
+
+void App_SetFanVoltage(float volt) {
+    if (volt > 0.0f) {
+        // 最初のデューティはここで入れる(次の tick を待たずに回し始める)
+        float vb = FailSafe_GetFilteredVoltage();
+        if (vb < VELOCITY_VBAT_MIN_V) vb = VELOCITY_VBAT_MIN_V;
+        float pm = volt / vb * 1000.0f;
+        Fan_SetDutyPermille((pm >= 1000.0f) ? 1000u : (uint32_t)(pm + 0.5f));
+        s_fan_volt = volt;
+    } else {
+        s_fan_volt = 0.0f; // 先に止めてから(ISR が入れ直さないように)
+        Fan_Stop();
+    }
+}
+
+float App_GetFanVoltage(void) {
+    return s_fan_volt;
+}
+
+void App_SetSuctionModel(bool en) {
+    App_SetStraightFF(en, MODEL_V0_SUCTION, MODEL_B_SUCTION);
+    s_suction_model_on = en;
+}
+
+// 滑りの K(吸引ありなら SUCTION_SLIP_K_SCALE を掛ける。2026-12-13 に k_load で割る形から定数の形にした)
+static float SlipK(void) {
+    return s_suction_model_on ? (SLALOM_SLIP_K * SUCTION_SLIP_K_SCALE) : SLALOM_SLIP_K;
 }
 
 void App_SetOutputPaused(bool paused) {
@@ -543,6 +600,7 @@ static void ClearOutputDebug(void) {
     s_dbg.ff_l = 0.0f;
     s_dbg.ff_r = 0.0f;
     s_dbg.i_s = 0.0f;
+    s_dbg.fb_s = 0.0f;
     s_dbg.fb_d = 0.0f;
     s_dbg.f_ff = 0.0f;
     s_dbg.pos_corr = 0.0f;
@@ -630,7 +688,7 @@ void App_ControlTick(void) {
         // 進む向き = 機体の向き − β。dβ/dt = (K v[m/s] ω[rad/s] − β) / C を、測った速さとジャイロで進める
         // (logic/control/slalom.c の SlipTick と同じ式。曲がった外へ流れる分を推定に入れ、FB で打ち消す)
         {
-            float k = s_slip_model_on ? SLALOM_SLIP_K : 0.0f;
+            float k = s_slip_model_on ? SlipK() : 0.0f;
             float target = k * (v_e * MM_TO_M) * (s_gyro_z_dps * DEG_TO_RAD);
             if (SLALOM_SLIP_C_S <= 0.0f) {
                 s_est_beta = target;
@@ -643,7 +701,7 @@ void App_ControlTick(void) {
         // 目標の向きに足す β。推定の β は測った角速度 ω_道 + dβ/dt で進むので、それと合うように
         // dβ/dt = (K v ω_道 − β) / (C − K v) で進める(v, ω_道 は目標の値)。C − K v が小さすぎるときは遅れなし
         {
-            float kv = (s_slip_model_on ? SLALOM_SLIP_K : 0.0f) * (s_target_mm_s * MM_TO_M);
+            float kv = (s_slip_model_on ? SlipK() : 0.0f) * (s_target_mm_s * MM_TO_M);
             float target = kv * (s_target_omega_dps * DEG_TO_RAD);
             float tau = SLALOM_SLIP_C_S - kv;
             float beta = (tau > CONTROL_DT_S)
@@ -660,6 +718,19 @@ void App_ControlTick(void) {
         s_ref_y += s_target_mm_s * CONTROL_DT_S * sinf(th_r);
         s_est_x += v_e * CONTROL_DT_S * cosf(th_e);
         s_est_y += v_e * CONTROL_DT_S * sinf(th_e);
+#if SLIP_ESTIMATION_ENABLE
+        // 回る中心のずれ(ROT_CENTER_LX_MM)で原点が横へ動く分: 機体の座標の横(左 +)の速さ −ω·lx を、機体の向き(ジャイロの角度)で足す。
+        // 目標の速さが 0 の間(超信地旋回・止まっている間)は足さない(2026-12-20、ユーザーの依頼)。
+        // 足していたときは、回る間に推定が動いた分(180° で 2·lx)を位置のループが前後に走って取り戻し、
+        // 超信地旋回のたびに機体が 16〜63mm 前へ出ていた(search_0141〜0143)。lx は速いターンの写真から出した値で、
+        // その場で回るときに中心がずれているかは確かめていない
+        if (s_slip_model_on && s_target_mm_s != 0.0f) {
+            float th_b = s_gyro_angle_deg * DEG_TO_RAD;
+            float v_lat = -(s_gyro_z_dps * DEG_TO_RAD) * ROT_CENTER_LX_MM; // [mm/s]
+            s_est_x += v_lat * CONTROL_DT_S * (-sinf(th_b));
+            s_est_y += v_lat * CONTROL_DT_S * cosf(th_b);
+        }
+#endif
         if (!s_position_hold) { // 位置を保たない間は、横も今の位置に合わせておく
             s_ref_x = s_est_x;
             s_ref_y = s_est_y;
@@ -745,8 +816,11 @@ void App_ControlTick(void) {
     // 道に沿った距離(pos_ref − dist)だと、曲がる前の横のずれが曲がった後に前後のずれになっても見えず、
     // 小回りのたびに横と前後を行き来して消えなかった(search_0014 で 20〜25mm が約 4 秒残った)。
     float pos_corr = 0.0f;
-    // 角度と同じく、止まっていても常に効かせる(止まっている間も位置を保つ)
-    if (POSITION_CONTROL_ENABLE && s_position_hold && control_active) {
+    // 角度と同じく、止まっていても常に効かせる(止まっている間も位置を保つ)。
+    // 並進の速度の FB を切っている間は 0(効かないうえ、車輪の目標に入るとフェイルセーフの速度偏差を
+    // 上限 200mm/s ぶん大きく見せる。ffrun_0001・0002 はこれで止まった。2026-12-12)
+    // 止めている間(App_SetPositionFreeze。最短走行のゴールの 180°)も 0。目標の位置は残すので、止めをやめると前の続きから直す
+    if (POSITION_CONTROL_ENABLE && s_position_hold && control_active && s_vs_fb_on && !s_position_freeze) {
         pos_corr = POSITION_KP * s_along_err_mm;
         if (pos_corr > POSITION_CORR_LIMIT_MM_S) pos_corr = POSITION_CORR_LIMIT_MM_S;
         if (pos_corr < -POSITION_CORR_LIMIT_MM_S) pos_corr = -POSITION_CORR_LIMIT_MM_S;
@@ -780,6 +854,24 @@ void App_ControlTick(void) {
     FailSafe_Update(&fs_in);
 
     float vbat = FailSafe_GetFilteredVoltage();
+
+    // ---- 吸引ファンの電圧を一定にする(App_SetFanVoltage。2026-12-12)----
+    // 制御が有効かどうかによらず毎 tick、デューティ = 電圧 ÷ 電池の電圧(平滑化した値)にする。
+    // フェイルセーフが働いたら止める(FailSafe_Halt でも止まるが、ここで入れ直さないように)
+    {
+        float fan_v = s_fan_volt;
+        if (fan_v > 0.0f) {
+            if (FailSafe_IsTripped()) {
+                s_fan_volt = 0.0f;
+                Fan_Stop();
+            } else {
+                float vb = (vbat > VELOCITY_VBAT_MIN_V) ? vbat : VELOCITY_VBAT_MIN_V;
+                float pm = fan_v / vb * 1000.0f;
+                Fan_SetDutyPermille((pm >= 1000.0f) ? 1000u : (uint32_t)(pm + 0.5f));
+            }
+        }
+        s_dbg.fan_duty = (float)Fan_GetDutyPermille() * 0.1f;
+    }
 
     s_dbg.target_mm_s = s_target_mm_s;
     s_dbg.target_acc = s_target_acc;
@@ -846,12 +938,21 @@ void App_ControlTick(void) {
     if (!s_prev_enabled) {
         s_vs_integral = 0.0f;
         DriveModel_Reset(&s_model);
+        s_sat_l = 0u;
+        s_sat_r = 0u;
     }
     s_prev_enabled = true;
 
     // ---- FF(モデルの逆) ----
     float vs_ff = DriveModel_FF_Vs(v_ref, a_ref, omega_ref);
+    if (s_ff_ovr_on) {
+        // V0・B だけを差し替える(吸引ありの値。A・C はそのまま。止まれの指令では V0 をかけないのも同じ)
+        float sgn = (v_ref > 0.0f) ? 1.0f : ((v_ref < 0.0f) ? -1.0f : 0.0f);
+        vs_ff = MODEL_A * v_ref + s_ff_ovr_v0 * sgn + s_ff_ovr_b * a_ref + MODEL_C * v_ref * omega_ref * omega_ref;
+    }
     float vd_ff = DriveModel_FF_Vd(&s_model, v_ref, omega_ref, alpha_ref, CONTROL_DT_S);
+    // 吸引ありなら、こする分 F を SUCTION_TURN_F_SCALE 倍にする(F だけ足し増す。B_ω・D はそのまま)
+    if (s_suction_model_on) vd_ff += (SUCTION_TURN_F_SCALE - 1.0f) * s_model.f_ff;
 
     // ---- 並進の FB(PI) ----
     float e_v = v_cmd - v_meas;
@@ -859,6 +960,13 @@ void App_ControlTick(void) {
     float i_term = Clamp(DRIVE_VS_KI * s_vs_integral, DRIVE_VS_I_LIMIT_V);
     s_vs_integral = i_term / DRIVE_VS_KI; // 上限に張り付いたら積分を止める
     float vs_fb = Clamp(DRIVE_VS_KP * e_v + i_term, DRIVE_VS_FB_LIMIT_V);
+    // 並進の FB を切っている間は FF だけで走る(位置のループも v_cmd を通して効かなくなる)。
+    // 積分も捨てておくので、戻したときは 0 から始まる(App_SetVelocityFeedback)
+    if (!s_vs_fb_on) {
+        s_vs_integral = 0.0f;
+        i_term = 0.0f;
+        vs_fb = 0.0f;
+    }
 
     // ---- 旋回の FB(PD．超信地旋回の合わせ込みの間だけ積分を足す) ----
     // 制御が有効な間は，止まっていても常に効かせる(止まっている間も向きを保つ)．
@@ -867,8 +975,10 @@ void App_ControlTick(void) {
     float angle_err_rad = (s_angle_ref_deg + s_lat_ofs_deg + s_wall_ofs_deg - s_gyro_angle_deg) * DEG_TO_RAD + s_ff_beta;
     float vd_settle_i = UpdatePivotSettle(angle_err_rad); // FB を切っていても，合わせ込みは打ち切りで終わる
     if (ANGULAR_CONTROL_ENABLE) {
+        // 超信地旋回の合わせ込みの間だけ上限を上げる(2026-12-20。1.5V では摩擦に負けて回りきれなかった)
+        float vd_lim = s_pivot_settling ? PIVOT_SETTLE_FB_LIMIT_V : DRIVE_VD_FB_LIMIT_V;
         vd_fb = Clamp(DRIVE_VD_K_OMEGA * (omega_ref - omega_meas) + DRIVE_VD_K_THETA * angle_err_rad
-                      + vd_settle_i, DRIVE_VD_FB_LIMIT_V);
+                      + vd_settle_i, vd_lim);
     }
 
     float vs = vs_ff + vs_fb;
@@ -878,12 +988,17 @@ void App_ControlTick(void) {
 
     s_pwm.left  = VoltageToPWM(vs - vd, vbat);
     s_pwm.right = VoltageToPWM(vs + vd, vbat);
+    if (s_pwm.left >= PWM_MAX || s_pwm.left <= -PWM_MAX) s_sat_l++;
+    if (s_pwm.right >= PWM_MAX || s_pwm.right <= -PWM_MAX) s_sat_r++;
+    s_dbg.sat_l = (float)s_sat_l;
+    s_dbg.sat_r = (float)s_sat_r;
 
     s_dbg.pwm_l = (float)s_pwm.left;
     s_dbg.pwm_r = (float)s_pwm.right;
     s_dbg.ff_l = vs_ff - vd_ff;
     s_dbg.ff_r = vs_ff + vd_ff;
     s_dbg.i_s = i_term;
+    s_dbg.fb_s = vs_fb;
     s_dbg.fb_d = vd_fb;
     s_dbg.f_ff = s_model.f_ff;
 

@@ -17,6 +17,11 @@
 #define SLALOM_TEST_START_DELAY_MS 1000 // 手を離してから走り出すまでの待ち(ジャイロのゼロ点を測る時間を含む)
 
 #define HALF_SECTION_MM (SECTION_MM * 0.5f)
+#define SLALOM_FAN_SPINDOWN_MS 1000 // 吸引ありのとき、止まってファンを止めてから制御を切るまで(羽根の反トルクが収まるまで)
+
+// 吸引ありで走るか(SLALOM_SWEEP で選ぶ。2026-12-12)。1 本ごとに、ゼロ点を測った後に電圧一定(SUCTION_FAN_V)で回して
+// SUCTION_SPINUP_MS 待ってから走り、止まったら止める。吸引ありのモデル(App_SetSuctionModel)は使わない(同定のため。ユーザーの選択)
+static bool s_suction = false;
 
 
 static void SetupLogger(void) {
@@ -46,6 +51,7 @@ static void SetupLogger(void) {
     Logger_AddField("vbat", &d->vbat);
     Logger_AddField("ad_l", &d->ad_l); // 曲がった後の横のずれを壁で見る
     Logger_AddField("ad_r", &d->ad_r);
+    Logger_AddField("fan_duty", &d->fan_duty); // 吸引ファンのデューティ[%](0 なら吸引なし。2026-12-12)
     Logger_SetDuration(SLALOM_TEST_LOG_MS);
 }
 
@@ -149,6 +155,11 @@ static bool RunOnce(const TestTurn *t, bool right, bool from_wall) {
     App_SetPositionHold(true);
     App_SetTargetVelocity(0.0f);
     App_ControlLoop_SetEnabled(true);
+    if (s_suction) {
+        // 位置を保ったまま回して待つ(ゼロ点は呼ぶ前にファンを止めて測ってある)
+        App_SetFanVoltage(SUCTION_FAN_V);
+        DelayWatching(SUCTION_SPINUP_MS);
+    }
 
     if (from_wall && !MazeRun_StartSequence()) return false;
     float base = App_GetTargetDistance(); // 区画の真ん中の目標の距離
@@ -171,6 +182,11 @@ static bool RunOnce(const TestTurn *t, bool right, bool from_wall) {
 
     DelayWatching(SLALOM_TEST_POST_MS);
     Logger_Stop();
+    if (s_suction) {
+        // 止まった所を保ったままファンを止める(次のゼロ点と 180° は吸引なし)
+        App_SetFanVoltage(0.0f);
+        DelayWatching(SLALOM_FAN_SPINDOWN_MS);
+    }
     App_ControlLoop_SetEnabled(false);
     return true;
 }
@@ -283,8 +299,13 @@ void SlalomSweep_Run(void) {
         if (kSpeeds[i] == v_to) i_to = i;
     }
     if (i_to < i_from) i_to = i_from;
-    printf("SLALOM SWEEP: s90 %.0f -> %.0f mm/s, %u round trips each (wall control off)\r\n",
-           kSpeeds[i_from], kSpeeds[i_to], SLALOM_SWEEP_REPEAT);
+    // 吸引(2026-12-12)。FROM・TO の後に選ぶ(ショートカットの 6・7 は FROM・TO を順に埋めるので、前に置くとずれる)。
+    // 回さずに決めると吸引なし。吸引ありのモデルは使わない(同定のため)
+    static const float kSuctionChoice[] = { 1.0f, 2.0f };
+    s_suction = (ModeUI_SelectValue("SUCTION(1 OFF 2 ON)", "", kSuctionChoice, 2u, 1.0f) == 2.0f);
+    printf("SLALOM SWEEP: s90 %.0f -> %.0f mm/s, %u round trips each (wall control off), suction %s\r\n",
+           kSpeeds[i_from], kSpeeds[i_to], SLALOM_SWEEP_REPEAT,
+           s_suction ? "ON (fan 2.4 V each run, no suction model)" : "OFF");
     printf("put in cell A facing north, with the tail on the south wall. B is 2 east, 2 north. hand: START\r\n");
     if (FailSafe_IsTripped()) FailSafe_Halt();
 
@@ -302,8 +323,23 @@ void SlalomSweep_Run(void) {
         for (uint8_t rep = 0; rep < SLALOM_SWEEP_REPEAT; rep++) {
             for (uint8_t dir = 0; dir < 2u; dir++) { // 0: 右(A → B)、1: 左(B → A)
                 bool right = (dir == 0u);
-                bool from_wall = first; // 最初の1本だけ、後ろの壁に付けて置いた所から(その後は真ん中で 180° 回った所から)
-                if (!first) {
+                // 1 往復ごとに手で置き直す(2026-12-12。ユーザーの選択)。右の試験はいつも A の後ろの壁に付けて置いた所から、
+                // 左の試験は B の真ん中で 180° 回った所から。置き直さずに続けると横のずれが走りごとにたまり、A での 180° で
+                // 壁に当たって回りきれなかった(s90r_fan_0003・s90l_0008_dup1 で走り出す前の向きのずれが 135°・154°)
+                bool from_wall = right;
+                if (right && !first) {
+                    // 左の試験で A の真ん中に南向きに止まっている。ボタン → 置き直す → 手かざしで次の往復
+                    App_ControlLoop_SetEnabled(false);
+                    printf("round done. press button, put in A facing north with the tail on the south wall, "
+                           "then hand: START (s90 %.0f mm/s, round %u/%u)\r\n", s_s90_v, rep + 1u, SLALOM_SWEEP_REPEAT);
+                    Indicator_ShowCount((uint8_t)(si + 1u)); // 次の速さの番号を棒グラフで出す
+                    ModeUI_WaitClick();
+                    while (ModeUI_WaitHandStartOrClick()) {
+                        // ここからはクリックは無視する(手かざしだけで走り出す)
+                    }
+                    Indicator_ClearNumber();
+                    Timer_DelayMs(SLALOM_TEST_START_DELAY_MS - GYRO_RECAL_MS); // 手を離す時間
+                } else if (!right) {
                     DelayWatching(SLALOM_SWEEP_PAUSE_MS);
                     if (!TurnAround()) SweepHalt("turn around timeout", (uint8_t)(si + 1u));
                 }
@@ -313,12 +349,14 @@ void SlalomSweep_Run(void) {
                        rep + 1u, SLALOM_SWEEP_REPEAT, vbat);
                 if (vbat < LONG_LOG_MIN_VBAT_V) SweepHalt("low battery", (uint8_t)(si + 1u));
 
-                Logger_SetFileName(right ? "s90r" : "s90l");
+                // 吸引ありはファイル名に _fan を付ける(s90r_fan_NNNN。吸引なしと分けて数える)
+                Logger_SetFileName(right ? (s_suction ? "s90r_fan" : "s90r") : (s_suction ? "s90l_fan" : "s90l"));
                 printf("gyro z offset: %.1f\r\n", App_RecalibrateGyroZ(GYRO_RECAL_MS));
-                if (si == i_from && rep == 0u && dir == 0u) App_ResetGyroAngle(); // 置いた向きを 0° にする(往復の途中では決め直さない)
+                if (right) App_ResetGyroAngle(); // 置き直した向きを 0° にする(往復の途中の左の試験では決め直さない)
                 bool ok = RunOnce(&s_turns[0], right, from_wall);
                 if (!ok) {
                     App_SetTargetVelocity(0.0f);
+                    App_SetFanVoltage(0.0f); // 打ち切ったら吸引も止める
                     DelayWatching(300);
                     Logger_Stop();
                     App_ControlLoop_SetEnabled(false);

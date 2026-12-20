@@ -22,6 +22,8 @@
 #include "app/slip_turn_test.h"
 #include "app/lat_ruler_test.h"
 #include "app/fan_test.h"
+#include "app/fan_ff_run.h"
+#include "app/fan_accel.h"
 #include "app/failsafe.h"
 #include "app/control_loop.h"
 #include "app/logger.h"
@@ -63,6 +65,9 @@ static const char *ModeName(RobotMode mode) {
         case MODE_LAT_RULER_TEST: return "LAT_RULER";
         case MODE_FAN_TEST:      return "FAN";
         case MODE_PARTY_FAN:     return "PARTY_FAN";
+        case MODE_FAN_FF_RUN:    return "FAN_FF_RUN";
+        case MODE_FAN_ACCEL:     return "FAN_ACCEL";
+        case MODE_CIRCUIT:       return "CIRCUIT";
         default:               return "UNKNOWN";
     }
 }
@@ -78,7 +83,8 @@ static const RobotMode s_run_modes[] = {
     // SEARCH は地図・行き先・アルゴリズムなどを中で選ぶ(SearchMenu_Run)。ログ取りの走行は TEST の中で選ぶ(RunTest_Run)
     // 5 FAST_TEST は今回の試験の枠(params.h の FAST_TEST_* で走るだけ。選ぶものはない)。
     // 2026-11-07 に最短走行の制御全部乗せ(FAST_ALL)として足し、2026-11-30 に試験の枠へ作り替えた(番号はそのまま)
-    MODE_SEARCH, MODE_FAST_RUN, MODE_RUN_TEST, MODE_AUTONOMOUS, MODE_FAST_TEST,
+    // 6 CIRCUIT は支部サーキット(迷路の外周を時計回りに周回する。2026-12-20。前からの番号を変えないよう最後に足した)
+    MODE_SEARCH, MODE_FAST_RUN, MODE_RUN_TEST, MODE_AUTONOMOUS, MODE_FAST_TEST, MODE_CIRCUIT,
 };
 static const RobotMode s_sd_modes[] = {
     MODE_SD_DUMP, MODE_SD_DUMP_ALL, MODE_STREAM_TEST,
@@ -91,8 +97,10 @@ static const RobotMode s_straight_sweep_mode[] = { MODE_STRAIGHT_SWEEP };
 static const RobotMode s_fast_sweep_mode[] = { MODE_FAST_SWEEP };
 static const RobotMode s_sensor_spin_mode[] = { MODE_SENSOR_SPIN };
 // 吸引(TEST の一覧は上限(15)なので、一番上の階層に置いた。2026-11-25)。
-// 1 FAN: デューティを上げていく試験、2 PARTY_FAN: 宴会芸を吸引ありで
-static const RobotMode s_fan_modes[] = { MODE_FAN_TEST, MODE_PARTY_FAN };
+// 1 FAN: 30% で回し続けて振動を測る試験(2026-12-11 までは、デューティを上げていく試験)、2 PARTY_FAN: 宴会芸を吸引ありで、
+// 3 FAN_FF_RUN: 6 区画を吸引なし・ありで交互に走り、並進の FB が足した電圧を測る(2026-12-12)、
+// 4 FAN_ACCEL: 吸引ありで並進を FF だけにして、加速 10 m/s² 固定・減速 5〜10 m/s² のどこからすべるかを見る(2026-12-12)
+static const RobotMode s_fan_modes[] = { MODE_FAN_TEST, MODE_PARTY_FAN, MODE_FAN_FF_RUN, MODE_FAN_ACCEL };
 static const float s_preset_straight_v[] = SHORTCUT_STRAIGHT_V;
 static const float s_preset_straight_acc[] = SHORTCUT_STRAIGHT_ACC;
 static const float s_preset_slalom_low[] = SHORTCUT_SLALOM_LOW;
@@ -415,6 +423,11 @@ void ModeUI_Run(RobotMode mode) {
     // 探索・最短走行は走り出す前に選んだ値を入れ直す(StartRunBegin)。ここで戻しておかないと、最短走行の後に
     // スラローム・スリップの試験を走らせたときに効いたまま残り、滑りの測り方が変わってしまう(2026-11-29)
     App_SetLateralInTurn(false);
+    // 並進の速度の FB はいつも使う(切る口は 12-12 の FAN_FF_RUN の初めの形で使った。今はどのモードも切らない)。
+    // 切るモードを作っても、途中で止まって次のモードに残らないように戻しておく
+    App_SetVelocityFeedback(true);
+    App_SetStraightFF(false, 0.0f, 0.0f); // 吸引ありの FF も同じ(FAN の 4 FAN_ACCEL の中だけ。2026-12-12)
+    App_SetSuctionModel(false);            // 吸引ありのモデル(最短走行で SUCTION を選んだときだけ。2026-12-12)
 
     switch (mode) {
         case MODE_SENSOR:
@@ -515,6 +528,15 @@ void ModeUI_Run(RobotMode mode) {
             break;
         case MODE_PARTY_FAN:
             PartyFan_Run();
+            break;
+        case MODE_FAN_FF_RUN:
+            FanFfRun_Run();
+            break;
+        case MODE_FAN_ACCEL:
+            FanAccel_Run();
+            break;
+        case MODE_CIRCUIT:
+            CircuitRun_Run();
             break;
         default:
             break;

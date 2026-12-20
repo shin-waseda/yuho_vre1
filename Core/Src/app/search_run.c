@@ -12,6 +12,7 @@
 #include "interface/flash.h"
 #include "interface/fault_diag.h"
 #include "interface/sound.h"
+#include "interface/fan.h"
 #include "logic/wall_sense.h"
 #include "logic/maze/search_planner.h"
 #include "logic/maze/maze_print.h"
@@ -94,9 +95,11 @@ static float s_fast_large180_v = FAST_LARGE180_V_MM_S; // 最短走行の大回�
 static float s_fast_decel = 0.0f;                // 最短走行の直進の減速度(0 なら加速度と FAST_DECEL_MAX_MM_S2 の小さい方)
 
 // 最短走行の直進の減速度(RunProfile の decel にも同じ値を入れる)
+static bool FastSuction(void);
 static float FastDecel(void) {
     if (s_fast_decel > 0.0f) return s_fast_decel;
-    return (s_fast_accel < FAST_DECEL_MAX_MM_S2) ? s_fast_accel : FAST_DECEL_MAX_MM_S2;
+    float max = FastSuction() ? FAST_SUCTION_DECEL_MAX_MM_S2 : FAST_DECEL_MAX_MM_S2;
+    return (s_fast_accel < max) ? s_fast_accel : max;
 }
 static const float kSearchSpeeds[] = SPEED_SELECT_SEARCH_V_MM_S;
 static const float kSearchTurnSpeeds[] = SPEED_SELECT_SEARCH_TURN_V_MM_S;
@@ -110,16 +113,39 @@ static const float kFastAccelForSpeed[] = FAST_ACCEL_FOR_SPEED_MM_S2; // kFastSp
 static const float kFastDecelForSpeed[] = FAST_DECEL_FOR_SPEED_MM_S2;
 _Static_assert(sizeof(kFastAccelForSpeed) == sizeof(kFastSpeeds), "FAST_ACCEL_FOR_SPEED must match SPEED_SELECT_FAST_V");
 _Static_assert(sizeof(kFastDecelForSpeed) == sizeof(kFastSpeeds), "FAST_DECEL_FOR_SPEED must match SPEED_SELECT_FAST_V");
+// 吸引ありの最短走行の表(2026-12-12。params.h の SPEED_SELECT_FAST_SUCTION_* の説明)
+static const float kFastSuctionSpeeds[] = SPEED_SELECT_FAST_SUCTION_V_MM_S;
+static const float kFastSuctionAccelForSpeed[] = FAST_SUCTION_ACCEL_FOR_SPEED_MM_S2;
+static const float kFastSuctionDecelForSpeed[] = FAST_SUCTION_DECEL_FOR_SPEED_MM_S2;
+static const float kSuctionAccels[] = SPEED_SELECT_SUCTION_ACCEL_MM_S2;
+static const float kFastSuctionSmallSpeeds[] = SPEED_SELECT_FAST_SUCTION_SMALL_V_MM_S;
+static const float kFastSuctionLarge90Speeds[] = SPEED_SELECT_FAST_SUCTION_LARGE90_V_MM_S;
+static const float kFastSuctionLarge180Speeds[] = SPEED_SELECT_FAST_SUCTION_LARGE180_V_MM_S;
+_Static_assert(sizeof(kFastSuctionAccelForSpeed) == sizeof(kFastSuctionSpeeds),
+               "FAST_SUCTION_ACCEL_FOR_SPEED must match SPEED_SELECT_FAST_SUCTION_V");
+_Static_assert(sizeof(kFastSuctionDecelForSpeed) == sizeof(kFastSuctionSpeeds),
+               "FAST_SUCTION_DECEL_FOR_SPEED must match SPEED_SELECT_FAST_SUCTION_V");
+// 吸引ありで最短走行を走るか(RUN の FAST で選ぶ・FAST_TEST_SUCTION)。true なら走り出す前にファンを回し、
+// 吸引ありのモデル(App_SetSuctionModel)を使い、ゴールに着いたら止める
+static bool s_fast_suction = false;
+static bool FastSuction(void) {
+    return s_fast_suction;
+}
 
 // 最短走行の直進の最高速度 s_fast_v から、加速度・減速度を決める(FAST_RUN・FAST_SWEEP)。
-// 表にない速さは、それ以下で一番近い速さの値(一番遅い速さより遅ければ最初の値)
+// 表にない速さは、それ以下で一番近い速さの値(一番遅い速さより遅ければ最初の値)。吸引ありなら吸引ありの表
 static void SetFastAccelForSpeed(void) {
+    const float *speeds = s_fast_suction ? kFastSuctionSpeeds : kFastSpeeds;
+    const float *acc = s_fast_suction ? kFastSuctionAccelForSpeed : kFastAccelForSpeed;
+    const float *dec = s_fast_suction ? kFastSuctionDecelForSpeed : kFastDecelForSpeed;
+    uint8_t n = s_fast_suction ? (uint8_t)(sizeof(kFastSuctionSpeeds) / sizeof(kFastSuctionSpeeds[0]))
+                               : (uint8_t)(sizeof(kFastSpeeds) / sizeof(kFastSpeeds[0]));
     uint8_t k = 0;
-    for (uint8_t i = 0; i < (uint8_t)(sizeof(kFastSpeeds) / sizeof(kFastSpeeds[0])); i++) {
-        if (kFastSpeeds[i] <= s_fast_v) k = i;
+    for (uint8_t i = 0; i < n; i++) {
+        if (speeds[i] <= s_fast_v) k = i;
     }
-    s_fast_accel = kFastAccelForSpeed[k];
-    s_fast_decel = kFastDecelForSpeed[k];
+    s_fast_accel = acc[k];
+    s_fast_decel = dec[k];
 }
 static const float kLongSearchSpeeds[] = LONG_LOG_SEARCH_V_MM_S; // 長い走行の探索の直進の速さ
 // 最短走行の経路の情報(LOG_EV_ROUTE に残す)
@@ -204,6 +230,11 @@ static void CheckFailSafe(void) {
     }
 }
 
+// 1つの直進の打ち切り[ms]。ふだんは params.h の SEARCH_STEP_TIMEOUT_MS(5 秒)。サーキット(CircuitRun_Run)だけ、
+// 外周の直進が 14 区画(2520mm)あって遅い速さでは 5 秒に収まらないので、走る前に CIRCUIT_STEP_TIMEOUT_MS へ延ばす。
+// 旋回の前後のオフセット(WaitTargetDistance・WaitMotionDone)は短いので、そちらは延ばさない
+static uint32_t s_step_timeout_ms = SEARCH_STEP_TIMEOUT_MS;
+
 // 目標の距離が target_mm に届くまで待つ(区画の境界で壁を読むため、遅れないよう Timer_DelayMs で待たない)。
 static bool WaitTargetDistance(float target_mm) {
     uint32_t t0 = Timer_GetMs();
@@ -233,6 +264,30 @@ static void DelayWatching(uint32_t ms) {
         PollLog();
         Timer_DelayMs(1);
     }
+}
+
+// ---- 吸引(最短走行だけ。2026-12-12)----
+// 回す: ゼロ点を測った後(PrepareStart)、制御を有効にして位置を保っている所で呼ぶ。回転が上がるまで待つ。
+// 吸引ありのモデル(並進の FF の V0・B、滑りの K、旋回のこする分)もここから使う
+static void SuctionOn(void) {
+    // 回し始めだけ SUCTION_KICK_V で強く回してスカートを下ろす(2026-12-19。30% で回し始めると下りないため)
+    App_SetFanVoltage(SUCTION_KICK_V); // 電圧一定(電池が減っても吸引が弱まらないように)
+    Ev(LOG_EV_FAN_DUTY, (float)Fan_GetDutyPermille() * 0.1f, SUCTION_KICK_V, 0.0f, 0.0f, 0.0f);
+    App_SetSuctionModel(true);
+    printf("suction on (kick %.1f V %u ms -> %.1f V), wait %u ms\r\n", SUCTION_KICK_V, (unsigned)SUCTION_KICK_MS,
+           SUCTION_FAN_V, (unsigned)SUCTION_SPINUP_MS);
+    DelayWatching(SUCTION_KICK_MS);
+    App_SetFanVoltage(SUCTION_FAN_V);
+    Ev(LOG_EV_FAN_DUTY, (float)Fan_GetDutyPermille() * 0.1f, SUCTION_FAN_V, 0.0f, 0.0f, 0.0f);
+    DelayWatching(SUCTION_SPINUP_MS - SUCTION_KICK_MS); // 合計は SUCTION_SPINUP_MS のまま
+}
+
+// 止める: ゴールに着いた所(止まって 180° を回る前)と、打ち切ったとき。回していなければ何もしない
+static void SuctionOff(void) {
+    if (App_GetFanVoltage() <= 0.0f) return;
+    App_SetFanVoltage(0.0f);
+    App_SetSuctionModel(false);
+    Ev(LOG_EV_FAN_DUTY, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
 }
 
 // ---- 動き ----
@@ -684,7 +739,8 @@ static void StartRunBegin(DrivePos *dp) {
     LogBootInfo();
     if (s_run_kind == 1.0f) {
         Ev(LOG_EV_FAST_PARAMS, s_fast_v, s_fast_accel, s_fast_small_v, s_run_type, FastDecel());
-        Ev(LOG_EV_FAST_LARGE, s_fast_large90_v, s_fast_large180_v, (float)s_search_corr, 0.0f, 0.0f);
+        Ev(LOG_EV_FAST_LARGE, s_fast_large90_v, s_fast_large180_v, (float)s_search_corr,
+           s_fast_suction ? SUCTION_FAN_V : 0.0f, 0.0f);
     } else {
         Ev(LOG_EV_SEARCH_PARAMS, s_search_v, s_search_turn_v, s_search_accel, s_search_slalom ? 1.0f : 0.0f,
            (float)s_search_corr);
@@ -699,6 +755,8 @@ static void StartRunBegin(DrivePos *dp) {
     }
     App_SetTargetVelocity(0.0f);
     App_ControlLoop_SetEnabled(true);
+    // 吸引ありの最短走行: 位置を保ったままファンを回して待つ(ゼロ点は PrepareStart でファンを止めて測ってある)
+    if (s_fast_suction && s_run_kind == 1.0f) SuctionOn();
 
     dp->ref_mm = 0.0f;
     dp->at_center = true;
@@ -916,7 +974,8 @@ static uint8_t GetGoals(const MazePos **goals) {
 
 // 手かざしで走り出した後の準備: ジャイロを合わせ、ログのファイルを開く(探索・最短走行で共通)。
 static void PrepareStart(const char *log_name) {
-    Timer_DelayMs(SEARCH_START_DELAY_MS - GYRO_RECAL_MS); // 手を離す時間
+    // 手を離す時間(0.5 秒)。吸引ありも同じ(2026-12-19 に 1 秒足したが、同じ日にユーザーの依頼で戻した)
+    Timer_DelayMs(SEARCH_START_DELAY_MS - GYRO_RECAL_MS);
     s_gyro_offset = App_RecalibrateGyroZ(GYRO_RECAL_MS);
     printf("gyro z offset: %.1f\r\n", s_gyro_offset);
     App_ResetGyroAngle(); // スタートの向きを 0° にする(向きの基準を決めるのはここだけ)
@@ -1213,7 +1272,7 @@ static bool FastStraightTo(float end, float v_exit) {
         CheckFailSafe();
         PollLog();
         if (v_exit > 0.0f ? (App_GetTargetDistance() >= end) : App_IsMotionDone()) break;
-        if (Timer_GetMs() - t0 > SEARCH_STEP_TIMEOUT_MS) return false;
+        if (Timer_GetMs() - t0 > s_step_timeout_ms) return false;
         if (v_exit <= 0.0f) Timer_DelayMs(1);
     }
     return true;
@@ -1244,7 +1303,7 @@ static bool FastStraightAll(float from, bool from_center, float *end, bool end_c
             StartFastStraightTo(*end - before, v_exit);
         }
         if (v_exit > 0.0f ? (App_GetTargetDistance() >= *end - before) : App_IsMotionDone()) break;
-        if (Timer_GetMs() - t0 > SEARCH_STEP_TIMEOUT_MS) {
+        if (Timer_GetMs() - t0 > s_step_timeout_ms) {
             ok = false;
             break;
         }
@@ -1386,7 +1445,15 @@ static bool s_fast_stop_at_goal = false;
 
 // pos / heading: 今いるゴールの区画と、その真ん中で向いている向き
 static bool TurnBackAtGoal(DrivePos *dp, MazePos pos, Direction heading) {
-    if (!s_fast_all) return TurnBackNoWalls(dp);
+    if (!s_fast_all) {
+        // 回る間は位置のループの補正を止める(2026-12-20、ユーザーの依頼「最短のゴールの超信地旋回がずれるのがいやだ」)。
+        // 走ってきた横のずれが回るにつれて前後のずれに変わり、補正が車輪を回して機体が出ていた。
+        // 目標の位置は残すので、残ったずれは帰り道の走りで直す(180° 回ると横のずれは横のずれに戻る)
+        App_SetPositionFreeze(true);
+        bool ok = TurnBackNoWalls(dp);
+        App_SetPositionFreeze(false);
+        return ok;
+    }
     return TurnBack(dp, WallsFromMap(pos, heading));
 }
 
@@ -1425,10 +1492,12 @@ static bool RunFastSlalom(const RunList *list, const float *v_turn) {
         StartRunBegin(&dp);
         dp.ref_mm += list->start_mm; // 中心(ここから半区画で最初の境界)。目標の距離は置いた所から数える
     } else if (!StartRun(&dp)) {
+        SuctionOff();
         return false;
     }
     float ref = dp.ref_mm;
     bool ok = RunList_Drive(list, &ref, 0.0f, 0.0f, v_turn);
+    SuctionOff(); // ゴールに着いた(または打ち切った)ので吸引を止める。180° は吸引なしで回る
     if (ok) {
         dp.ref_mm = ref;
         dp.at_center = true;
@@ -1498,7 +1567,10 @@ static bool FastStraight(DrivePos *dp, uint8_t cells) {
 // 経路どおりに走る(スタートの真ん中 → ゴールの真ん中で止まって 180°)。打ち切ったら false。
 static bool RunFast(void) {
     DrivePos dp;
-    if (!StartRun(&dp)) return false;
+    if (!StartRun(&dp)) {
+        SuctionOff();
+        return false;
+    }
 
     uint8_t cells = 0; // まとめて走る直進の区画数
     bool ok = true;
@@ -1520,6 +1592,7 @@ static bool RunFast(void) {
             cells = 1;
         }
     }
+    SuctionOff(); // ゴールに着いた(または打ち切った)ので吸引を止める。180° は吸引なしで回る
     if (ok) {
         RouteEnd(&s_fast_end_pos, &s_fast_end_heading);
         ok = TurnBackAtGoal(&dp, s_fast_end_pos, s_fast_end_heading); // ゴールの真ん中で 180°
@@ -1655,31 +1728,44 @@ void FastRun_Run(void) {
     // (選ばなければ FAST_LARGE* の速さ。電源を切るまでそのまま)。
     // 加速度は、最高速度に合う値(FAST_ACCEL_FOR_SPEED_MM_S2)から始める(回さずに決めればその値)。
     // 減速度は加速度から決める(FAST_DECEL_MAX_MM_S2 まで)
-    s_fast_v = ModeUI_SelectValue("SPEED", "mm/s", kFastSpeeds,
-                                  (uint8_t)(sizeof(kFastSpeeds) / sizeof(kFastSpeeds[0])), FAST_V_MM_S);
+    // 最初に吸引を選ぶ(2026-12-12。回さずに決めると吸引なし)。吸引ありなら、速さ・加速度・旋回の速さを吸引ありの表から選び、
+    // 走り出す前にファンを回す(SuctionOn。params.h の SPEED_SELECT_FAST_SUCTION_* の説明)
+    static const float kSuctionChoice[] = { 1.0f, 2.0f };
+    s_fast_suction = (ModeUI_SelectValue("SUCTION(1 OFF 2 ON)", "", kSuctionChoice, 2u, 1.0f) == 2.0f);
+    const float *speeds = s_fast_suction ? kFastSuctionSpeeds : kFastSpeeds;
+    uint8_t nv = s_fast_suction ? (uint8_t)(sizeof(kFastSuctionSpeeds) / sizeof(kFastSuctionSpeeds[0]))
+                                : (uint8_t)(sizeof(kFastSpeeds) / sizeof(kFastSpeeds[0]));
+    const float *accels = s_fast_suction ? kSuctionAccels : kAccels;
+    const uint8_t na = s_fast_suction ? (uint8_t)(sizeof(kSuctionAccels) / sizeof(kSuctionAccels[0]))
+                                      : (uint8_t)(sizeof(kAccels) / sizeof(kAccels[0]));
+    const float *smalls = s_fast_suction ? kFastSuctionSmallSpeeds : kFastSmallSpeeds;
+    uint8_t ns = s_fast_suction ? (uint8_t)(sizeof(kFastSuctionSmallSpeeds) / sizeof(kFastSuctionSmallSpeeds[0]))
+                                : (uint8_t)(sizeof(kFastSmallSpeeds) / sizeof(kFastSmallSpeeds[0]));
+    const float *l90s = s_fast_suction ? kFastSuctionLarge90Speeds : kFastLarge90Speeds;
+    uint8_t n90 = s_fast_suction ? (uint8_t)(sizeof(kFastSuctionLarge90Speeds) / sizeof(kFastSuctionLarge90Speeds[0]))
+                                 : (uint8_t)(sizeof(kFastLarge90Speeds) / sizeof(kFastLarge90Speeds[0]));
+    const float *l180s = s_fast_suction ? kFastSuctionLarge180Speeds : kFastLarge180Speeds;
+    uint8_t n180 = s_fast_suction
+                   ? (uint8_t)(sizeof(kFastSuctionLarge180Speeds) / sizeof(kFastSuctionLarge180Speeds[0]))
+                   : (uint8_t)(sizeof(kFastLarge180Speeds) / sizeof(kFastLarge180Speeds[0]));
+
+    s_fast_v = ModeUI_SelectValue("SPEED", "mm/s", speeds, nv, FAST_V_MM_S);
     SetFastAccelForSpeed();
-    const uint8_t na = (uint8_t)(sizeof(kAccels) / sizeof(kAccels[0]));
     uint8_t a_start = 0;
     for (uint8_t i = 0; i < na; i++) {
-        if (kAccels[i] <= s_fast_accel) a_start = i; // 表の値以下で一番近いもの
+        if (accels[i] <= s_fast_accel) a_start = i; // 表の値以下で一番近いもの
     }
-    s_fast_accel = ModeUI_SelectValueFrom("ACCEL", "mm/s2", kAccels, na, a_start, s_fast_accel);
-    s_fast_decel = 0.0f; // 加速度と FAST_DECEL_MAX_MM_S2 の小さい方
-    s_fast_small_v = ModeUI_SelectValue("SMALL TURN", "mm/s", kFastSmallSpeeds,
-                                        (uint8_t)(sizeof(kFastSmallSpeeds) / sizeof(kFastSmallSpeeds[0])),
-                                        FAST_SMALL_V_MM_S);
+    s_fast_accel = ModeUI_SelectValueFrom("ACCEL", "mm/s2", accels, na, a_start, s_fast_accel);
+    s_fast_decel = 0.0f; // 加速度と FAST_DECEL_MAX_MM_S2(吸引ありなら FAST_SUCTION_DECEL_MAX_MM_S2)の小さい方
+    s_fast_small_v = ModeUI_SelectValue("SMALL TURN", "mm/s", smalls, ns, FAST_SMALL_V_MM_S);
     // 走り方: 1 SMALL、2 LARGE、3 PIVOT、4 DIAG(下の type は 0 PIVOT、1 SMALL、2 LARGE、3 DIAG)
     static const float kTurnValues[] = { 1.0f, 2.0f, 3.0f, 4.0f };
     float turn = ModeUI_SelectValue("TURN(1 SMALL 2 LARGE 3 PIVOT 4 DIAG)", "", kTurnValues, 4u, 1.0f);
     uint8_t type = (turn == 4.0f) ? 3u : (turn == 3.0f) ? 0u : (turn == 2.0f) ? 2u : 1u;
     if (type == 2u || type == 3u) {
         // 大回りの速さ(2026-11-08)。回さずに決めれば FAST_LARGE* の速さ。DIAG も大回りを使うので選ぶ
-        s_fast_large90_v = ModeUI_SelectValue("LARGE90", "mm/s", kFastLarge90Speeds,
-                                              (uint8_t)(sizeof(kFastLarge90Speeds) / sizeof(kFastLarge90Speeds[0])),
-                                              FAST_LARGE90_V_MM_S);
-        s_fast_large180_v = ModeUI_SelectValue("LARGE180", "mm/s", kFastLarge180Speeds,
-                                               (uint8_t)(sizeof(kFastLarge180Speeds) / sizeof(kFastLarge180Speeds[0])),
-                                               FAST_LARGE180_V_MM_S);
+        s_fast_large90_v = ModeUI_SelectValue("LARGE90", "mm/s", l90s, n90, FAST_LARGE90_V_MM_S);
+        s_fast_large180_v = ModeUI_SelectValue("LARGE180", "mm/s", l180s, n180, FAST_LARGE180_V_MM_S);
     }
     // 速さを選び終えたらピピピと鳴らし、続けて壁の補正を1つずつ選ぶ(回さずに決めると補正なし、横のずれの FB は ON、
     // 曲線の最中の横のずれの FB は OFF)。
@@ -1705,6 +1791,8 @@ void FastRun_Run(void) {
     }
     printf("FAST RUN: v=%.0f mm/s accel=%.0f decel=%.0f, small turn %.0f mm/s, large90 %.0f, large180 %.0f mm/s\r\n",
            s_fast_v, s_fast_accel, FastDecel(), s_fast_small_v, s_fast_large90_v, s_fast_large180_v);
+    printf("FAST RUN: suction %s\r\n", s_fast_suction ? "ON (fan 2.4 V, suction model: V0/B, slip K x SUCTION_SLIP_K_SCALE, turn F x SUCTION_TURN_F_SCALE)"
+                                                      : "OFF");
     printf("FAST RUN: turn speed per command\r\n");
     printf("FAST RUN: corr wall %s edge %s slalom-front %s turn-back-align %s, lateral FB %s (in turn %s)\r\n",
            (s_search_corr & CORR_WALL) ? "ON" : "OFF", (s_search_corr & CORR_EDGE) ? "ON" : "OFF",
@@ -1750,6 +1838,213 @@ void FastRun_Run(void) {
         LogMap(); // 走った地図(flash から読んだもの)
         EndRunLog();
         printf("fast run (%s) %s\r\n", kTypes[type], done ? "finished" : "stopped");
+        if (done && !s_log_failed) Sound_Finish(); // ログを残せなかったときは EndRunLog の失敗の音のまま
+    }
+}
+
+// ---- サーキット(RUN の CIRCUIT。2026-12-20)----
+// 支部サーキット(クラシックの迷路の外周を 2 周してタイムを競う東日本支部のオリジナル種目)用のモード。
+// コースは外周 1 区画幅のリングで分岐がないので、地図も経路計算も flash も使わない。指令の列を外周の形から
+// 直接組んで走る(斜めの旋回の試験 DiagTest_Run と同じ作り)。
+//
+// 時計回り(スタートの区画 (0,0) に北向きで置き、北へ出て右へ曲がる)の 1 周は「直進 → 大回り 90°」× 4。
+// 直進の長さは、1 周目の最初だけ MAZE_SIZE−2 区画(スタートの区画の中心 → 最初の角の大回りが始まる区画の中心)、
+// それ以外は MAZE_SIZE−3 区画(角を抜けた区画の中心 → 次の角が始まる区画の中心)。大回り 90° は「0 R 0」
+// (区画の中心 → 2 つ先の区画の中心)なので、角の区画はこの指令が受け持つ。
+// 大回り 90° の円弧(半径 1 区画 = 180mm)は、角の内側の柱から約 53mm・外周の壁から約 200mm 離れて通る。
+//
+// スタートは置いた所(後ろの壁に尾を付けた所)から中心で止まらずに走り出す(start_mm。最短走行と同じ)。
+// 最後の周でスタートの区画の角を抜けたら、次の辺をまっすぐ進んで止まる(止まるまでの長さ = CircuitRunoutHalves)。
+// 規定の時間はスタートの線を越えた所までなので、止まるまでの分は goal_tail に入れて見積もりから外す。
+// 曲がり方は大回り 90° だけ(外周の角は前後に 1 区画ずつあるので、小回りにする意味がない)。旋回の速さも
+// 指令ごとには決めない(FastTurnSpeeds を使わない。旋回の前後が長い直進なので、遅くする必要がない)。
+#define CIRCUIT_CMDS_PER_LAP 8u                                   // 1 周の指令の数(直進 4 + 大回り 90° 4)
+#define CIRCUIT_FIRST_HALVES ((uint8_t)(2u * (MAZE_SIZE - 2u)))   // 1 周目の最初の直進[半区画]
+#define CIRCUIT_SIDE_HALVES  ((uint8_t)(2u * (MAZE_SIZE - 3u)))   // それ以外の 1 辺の直進[半区画]
+#define CIRCUIT_RUNOUT_MAX_HALVES ((uint32_t)(2u * (MAZE_SIZE - 3u))) // 止まるまでの長さの上限(1 辺まで)
+#define CIRCUIT_LAPS_MAX     8u                                   // 周回数の上限(RUN_LIST_MAX に収まる)
+
+static RunList s_circuit;       // 全部の指令(見積もりと形の確かめに使う)
+static RunList s_circuit_slice; // 1 周ぶんを取り出して走る列(周回ごとの時間を測るため、周ごとに分けて走る)
+static uint32_t s_circuit_lap_ms[CIRCUIT_LAPS_MAX]; // 周回ごとの時間[ms]
+static uint8_t s_circuit_laps_done = 0u;            // そのうち走り切った周の数(打ち切ったら途中まで)
+
+static RunCommand CircuitCmd(RunType type, uint8_t halves) {
+    RunCommand c = { (uint8_t)type, halves };
+    return c;
+}
+
+// 最後の周でスタートの線を越えた後、止まるまでの長さ[半区画]。大回りを抜けた速さから止まれる距離に
+// CIRCUIT_RUNOUT_MARGIN_MM を足し、半区画単位へ切り上げる(外周の 1 辺に収まる範囲)。
+// 止まる所を近くしておくと、ずれが溜まった状態で長く走らずに済む
+static uint8_t CircuitRunoutHalves(void) {
+    float decel = FastDecel();
+    float d = CIRCUIT_RUNOUT_MARGIN_MM;
+    if (decel > 0.0f) d += s_fast_large90_v * s_fast_large90_v / (2.0f * decel);
+    uint32_t halves = (uint32_t)ceilf(d / HALF_SECTION_MM);
+    if (halves < 2u) halves = 2u;
+    if (halves > CIRCUIT_RUNOUT_MAX_HALVES) halves = CIRCUIT_RUNOUT_MAX_HALVES;
+    return (uint8_t)halves;
+}
+
+// 外周を laps 周する指令の列を作る(時計回り)。形が正しいか(区画の経路に戻せるか)も確かめる
+static bool BuildCircuit(uint8_t laps, uint8_t runout_halves, RunList *out) {
+    RunList_Clear(out);
+    for (uint8_t lap = 0; lap < laps; lap++) {
+        for (uint8_t side = 0; side < 4u; side++) {
+            uint8_t halves = (lap == 0u && side == 0u) ? CIRCUIT_FIRST_HALVES : CIRCUIT_SIDE_HALVES;
+            if (!RunList_Push(out, CircuitCmd(RUN_STRAIGHT, halves))) return false;
+            if (!RunList_Push(out, CircuitCmd(RUN_LARGE90_R, 0u))) return false;
+        }
+    }
+    if (!RunList_Push(out, CircuitCmd(RUN_STRAIGHT, runout_halves))) return false;
+    if (!RunList_Push(out, CircuitCmd(RUN_STOP, 0u))) return false;
+    out->start_mm = RUN_START_BACK_MM; // 置いた所から走り出す(スタートの区画の中心では止まらない)
+    out->goal_tail = runout_halves;    // 止まるまでの最後の直進は規定の時間に入れない
+    static CommandList check;          // 区画の経路(1区画ずつの指令)。スタックに置くには大きいので static
+    return RunList_ToRoute(out, &check);
+}
+
+// 指令 from から to−1 までを取り出して走る(終わりに STOP を足す)。切れ目は大回りの後なので、列を分けても
+// 走りは変わらない(大回りの後ろのオフセットは、次が直進なら旋回の速さのまま進むため。RunList_Drive)
+static bool CircuitDriveSlice(uint16_t from, uint16_t to, float *ref) {
+    RunList_Clear(&s_circuit_slice);
+    for (uint16_t i = from; i < to; i++) {
+        if (!RunList_Push(&s_circuit_slice, s_circuit.items[i])) return false;
+    }
+    if (!RunList_Push(&s_circuit_slice, CircuitCmd(RUN_STOP, 0u))) return false;
+    return RunList_Drive(&s_circuit_slice, ref, 0.0f, 0.0f, NULL); // 旋回は種類ごとの速さ
+}
+
+// 1 回ぶん走る(置いた所 → laps 周 → 止まるまで)。周回ごとの時間を s_circuit_lap_ms に入れ、
+// 止まるまでの時間を *total_ms に入れる。打ち切ったら false
+static bool CircuitDrive(uint8_t laps, uint32_t *total_ms) {
+    DrivePos dp;
+    StartRunBegin(&dp);              // 置いた所から止まらずに走り出す(StartSequence は通らない)
+    dp.ref_mm += s_circuit.start_mm; // 中心(ここから半区画で最初の境界)。目標の距離は置いた所から数える
+    float ref = dp.ref_mm;
+    Ev(LOG_EV_CIRCUIT, (float)laps, 1.0f, (float)(MAZE_SIZE - 3u), s_route_est, (float)s_circuit.goal_tail);
+    uint32_t t0 = Timer_GetMs();
+    uint32_t t_lap = t0;
+    bool ok = true;
+    uint16_t i = 0;
+    s_circuit_laps_done = 0u;
+    for (uint8_t lap = 0; lap < laps && ok; lap++) {
+        Indicator_ShowCount((uint8_t)(lap + 1u)); // 今何周目か(シフトレジスタの棒)
+        ok = CircuitDriveSlice(i, (uint16_t)(i + CIRCUIT_CMDS_PER_LAP), &ref);
+        i = (uint16_t)(i + CIRCUIT_CMDS_PER_LAP);
+        uint32_t now = Timer_GetMs();
+        s_circuit_lap_ms[lap] = now - t_lap;
+        if (ok) s_circuit_laps_done = (uint8_t)(lap + 1u);
+        t_lap = now;
+        Ev(LOG_EV_CIRCUIT_LAP, (float)(lap + 1u), (float)s_circuit_lap_ms[lap], (float)(now - t0),
+           ok ? 1.0f : 0.0f, 0.0f);
+    }
+    if (ok) ok = CircuitDriveSlice(i, (uint16_t)(s_circuit.count - 1u), &ref); // 最後の直進(止まるまで)
+    *total_ms = Timer_GetMs() - t0;
+    SuctionOff(); // 止まった(または打ち切った)ので吸引を止める
+    if (ok) {
+        Indicator_SetStatus(IND_ALL);
+        DelayWatching(SEARCH_GOAL_WAIT_MS);
+        Indicator_SetStatus(LedIdlePattern());
+    } else {
+        Ev(LOG_EV_TIMEOUT, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+        App_SetTargetVelocity(0.0f);
+        DelayWatching(300);
+        printf("circuit: timeout\r\n");
+    }
+    App_ControlLoop_SetEnabled(false);
+    return ok;
+}
+
+void CircuitRun_Run(void) {
+    // 速さ・加速度・大回り 90° の速さは RUN の FAST と同じ表から選ぶ(吸引ありなら吸引ありの表)。
+    // 小回り・180°・斜めは外周では使わないので選ばない(小回りの速さは旋回の形の計算にだけ入る)
+    static const float kSuctionChoice[] = { 1.0f, 2.0f };
+    s_fast_suction = (ModeUI_SelectValue("SUCTION(1 OFF 2 ON)", "", kSuctionChoice, 2u, 1.0f) == 2.0f);
+    const float *speeds = s_fast_suction ? kFastSuctionSpeeds : kFastSpeeds;
+    uint8_t nv = s_fast_suction ? (uint8_t)(sizeof(kFastSuctionSpeeds) / sizeof(kFastSuctionSpeeds[0]))
+                                : (uint8_t)(sizeof(kFastSpeeds) / sizeof(kFastSpeeds[0]));
+    const float *accels = s_fast_suction ? kSuctionAccels : kAccels;
+    uint8_t na = s_fast_suction ? (uint8_t)(sizeof(kSuctionAccels) / sizeof(kSuctionAccels[0]))
+                                : (uint8_t)(sizeof(kAccels) / sizeof(kAccels[0]));
+    const float *l90s = s_fast_suction ? kFastSuctionLarge90Speeds : kFastLarge90Speeds;
+    uint8_t n90 = s_fast_suction ? (uint8_t)(sizeof(kFastSuctionLarge90Speeds) / sizeof(kFastSuctionLarge90Speeds[0]))
+                                 : (uint8_t)(sizeof(kFastLarge90Speeds) / sizeof(kFastLarge90Speeds[0]));
+
+    s_fast_v = ModeUI_SelectValue("SPEED", "mm/s", speeds, nv, FAST_V_MM_S);
+    SetFastAccelForSpeed();
+    uint8_t a_start = 0;
+    for (uint8_t i = 0; i < na; i++) {
+        if (accels[i] <= s_fast_accel) a_start = i; // 表の値以下で一番近いもの
+    }
+    s_fast_accel = ModeUI_SelectValueFrom("ACCEL", "mm/s2", accels, na, a_start, s_fast_accel);
+    s_fast_decel = 0.0f; // 加速度と FAST_DECEL_MAX_MM_S2(吸引ありなら FAST_SUCTION_DECEL_MAX_MM_S2)の小さい方
+    s_fast_large90_v = ModeUI_SelectValue("LARGE90", "mm/s", l90s, n90, FAST_LARGE90_V_MM_S);
+    s_fast_small_v = FAST_SMALL_V_MM_S; // 外周では使わない(旋回の形の計算にだけ入る)
+    static const float kLaps[] = CIRCUIT_LAPS_SELECT;
+    uint8_t nlaps = (uint8_t)(sizeof(kLaps) / sizeof(kLaps[0]));
+    uint8_t laps = (uint8_t)ModeUI_SelectValueFrom("LAPS", "", kLaps, nlaps, CIRCUIT_LAPS_START, 2.0f);
+    if (laps < 1u) laps = 1u;
+    if (laps > CIRCUIT_LAPS_MAX) laps = CIRCUIT_LAPS_MAX;
+    // 横壁追従(回さずに決めると使わない)。外周は両側に壁が途切れずに続くので、長い直進で効くはず
+    // (壁切れ・前壁合わせは外周に壁の切れ目も曲がる前の前壁もないので選ばない)
+    static const float kTwo[] = { 1.0f, 2.0f };
+    Sound_Ready();
+    Sound_Wait();
+    s_search_corr = 0u;
+    if (ModeUI_SelectValue("WALL(1 OFF 2 ON)", "", kTwo, 2u, 1.0f) == 2.0f) s_search_corr |= CORR_WALL;
+    s_fast_all = (s_search_corr & CORR_ALL) != 0u;
+
+    s_step_timeout_ms = CIRCUIT_STEP_TIMEOUT_MS; // 外周の直進は 14 区画あるので、打ち切りを延ばす
+    RunProfile prof = ComputeFastTurns();
+    uint8_t runout = CircuitRunoutHalves();
+    printf("CIRCUIT: %u laps clockwise around the outer loop of the %u x %u maze (straight %u cells between corners)\r\n",
+           (unsigned)laps, (unsigned)MAZE_SIZE, (unsigned)MAZE_SIZE, (unsigned)(MAZE_SIZE - 3u));
+    printf("CIRCUIT: v=%.0f mm/s accel=%.0f decel=%.0f, large90 %.0f mm/s, run-out %u halves (%.0f mm)\r\n",
+           s_fast_v, s_fast_accel, FastDecel(), s_fast_large90_v, (unsigned)runout,
+           (double)((float)runout * HALF_SECTION_MM));
+    printf("CIRCUIT: suction %s, corr wall %s\r\n", s_fast_suction ? "ON (fan 2.4 V)" : "OFF",
+           (s_search_corr & CORR_WALL) ? "ON" : "OFF");
+
+    if (FailSafe_IsTripped()) FailSafe_Halt(); // 起動時の低電圧など
+
+    if (!BuildCircuit(laps, runout, &s_circuit)) {
+        printf("CIRCUIT: could not build the run list\r\n");
+        ModeUI_WaitClickBlinking(IND_ALL);
+        while (1) {
+            if (FailSafe_IsTripped()) FailSafe_Halt();
+            Timer_DelayMs(10);
+        }
+    }
+    float est = PrintRunList("circuit", &s_circuit, true, &prof, NULL);
+
+    while (1) {
+        // 手かざしで走り出す(終わったら、同じ設定で次の手かざしを待つ。クリックは無視する)
+        printf("put in the start cell (facing north, tail on the back wall). %u laps (hand: START)\r\n",
+               (unsigned)laps);
+        Indicator_ClearNumber();
+        while (ModeUI_WaitHandStartOrClick()) {
+        }
+
+        s_run_kind = 1.0f; // 最短走行の走り方
+        s_run_type = 5.0f; // 5 = サーキット(log_event.h の LOG_EV_RUN_TYPE)
+        s_route_cost = 0.0f;
+        s_route_count = s_circuit.count;
+        s_route_est = est;
+        PrepareStart("circuit");
+        uint32_t total_ms = 0;
+        bool done = CircuitDrive(laps, &total_ms);
+        EndRunLog();
+        // 周回ごとの時間。1 周目は置いた所からなので、規定の時間(スタートの線を越えてから)より長い。
+        // 2 周目からは同じ所(スタートの区画の角を抜けた所)どうしの間なので、そのまま 1 周の時間になる
+        for (uint8_t lap = 0; lap < s_circuit_laps_done; lap++) {
+            printf("lap %u: %.3f s%s\r\n", (unsigned)(lap + 1u), (double)((float)s_circuit_lap_ms[lap] * 0.001f),
+                   (lap == 0u) ? " (from the start cell)" : "");
+        }
+        if (s_circuit_laps_done < laps) printf("lap %u: stopped\r\n", (unsigned)(s_circuit_laps_done + 1u));
+        printf("circuit %s: %.3f s to stop (estimate %.3f s for the race time)\r\n", done ? "finished" : "stopped",
+               (double)((float)total_ms * 0.001f), (double)est);
         if (done && !s_log_failed) Sound_Finish(); // ログを残せなかったときは EndRunLog の失敗の音のまま
     }
 }
@@ -2293,15 +2588,26 @@ void FastTest_Run(void) {
     const uint8_t runs = FAST_TEST_LAT_IN_TURN_BOTH ? 2u : 1u;
     const uint16_t total = (uint16_t)(runs * FAST_TEST_REPEAT);
     s_fast_stop_at_goal = true; // ゴールの真ん中で止める(180° も帰り道も走らない。手でスタートへ戻す)
-    s_fast_v = FAST_TEST_V_MM_S;
-    s_fast_accel = FAST_TEST_ACCEL_MM_S2;
-    s_fast_decel = FAST_TEST_DECEL_MM_S2;
-    s_fast_small_v = FAST_TEST_SMALL_V_MM_S;
+    s_fast_suction = (FAST_TEST_SUCTION != 0); // 吸引ありで走るか(2026-12-12)
+    // 直進の最高速度と小回りの速さを選ぶ(2026-12-14。ユーザーの依頼。前は FAST_TEST_* の固定)。
+    // 表は RUN の FAST と同じ(吸引ありなら吸引ありの表)。加速度・減速度は選んだ直進の速さの表の値(SetFastAccelForSpeed)
+    {
+        const float *speeds = s_fast_suction ? kFastSuctionSpeeds : kFastSpeeds;
+        uint8_t nv = s_fast_suction ? (uint8_t)(sizeof(kFastSuctionSpeeds) / sizeof(kFastSuctionSpeeds[0]))
+                                    : (uint8_t)(sizeof(kFastSpeeds) / sizeof(kFastSpeeds[0]));
+        const float *smalls = s_fast_suction ? kFastSuctionSmallSpeeds : kFastSmallSpeeds;
+        uint8_t ns = s_fast_suction ? (uint8_t)(sizeof(kFastSuctionSmallSpeeds) / sizeof(kFastSuctionSmallSpeeds[0]))
+                                    : (uint8_t)(sizeof(kFastSmallSpeeds) / sizeof(kFastSmallSpeeds[0]));
+        s_fast_v = ModeUI_SelectValue("SPEED", "mm/s", speeds, nv, FAST_TEST_V_MM_S);
+        SetFastAccelForSpeed();
+        s_fast_small_v = ModeUI_SelectValue("SMALL TURN", "mm/s", smalls, ns, FAST_TEST_SMALL_V_MM_S);
+    }
     printf("FAST TEST: v=%.0f accel %.0f decel %.0f small %.0f %s, wall corr 0x%02X, lat in turn %s, x%u = %u runs\r\n",
            s_fast_v, s_fast_accel, FastDecel(), s_fast_small_v, (FAST_TEST_TYPE == 2) ? "LARGE" : "SMALL",
            (unsigned)FAST_TEST_WALL_CORR,
            FAST_TEST_LAT_IN_TURN_BOTH ? "OFF then ON" : (FAST_TEST_LAT_IN_TURN ? "ON" : "OFF"),
            (unsigned)FAST_TEST_REPEAT, (unsigned)total);
+    printf("FAST TEST: suction %s\r\n", s_fast_suction ? "ON (fan 2.4 V)" : "OFF");
     PrintSettings(goals, goal_count);
     if (FailSafe_IsTripped()) FailSafe_Halt();
     // 地図があるかを先に確かめる(なければ走らずに止まる)
@@ -2324,10 +2630,14 @@ void FastTest_Run(void) {
             printf("put in the start cell (facing north). click when placed\r\n");
             Indicator_ClearNumber();
             ModeUI_WaitClick();
-            printf("hand: START\r\n");
+            // 置いた所を真上から撮る(2026-12-14): 手かざしを待つ間、直結の LED_1〜6 を全部点けておく(camera-pose。
+            // 手を見つけると ModeUI_WaitHandStartOrClick が LED を手の合図に変える)
+            Indicator_SetStatus(IND_ALL);
+            printf("take a photo of the START from above (LEDs on), then hand: START\r\n");
             while (ModeUI_WaitHandStartOrClick()) {
                 // ここからはクリックは無視する(手かざしだけで走り出す)
             }
+            Indicator_SetStatus(IND_NONE);
             // この走りの条件。走りごとに入れ直す(StartRunBegin がこれを読む)
             s_search_corr = (uint8_t)(FAST_TEST_WALL_CORR | (in_turn ? CORR_LAT_TURN : 0u));
             s_fast_all = (FAST_TEST_WALL_CORR != 0);
@@ -2340,6 +2650,12 @@ void FastTest_Run(void) {
             LogMap();
             EndRunLog();
             if (!done) FastSweepHalt("fast run stopped", no);
+            // ゴールで止まった所を真上から撮る(2026-12-14): 直結の LED_1〜6 を全部点けてボタンを待つ(ファンは止まっている)
+            printf("#%u: take a photo of the STOP at the goal from above (LEDs on), then click\r\n", no);
+            Indicator_ClearNumber();
+            Indicator_SetStatus(IND_ALL);
+            ModeUI_WaitClick();
+            Indicator_SetStatus(LedIdlePattern());
         }
     }
     printf("FAST TEST: all done\r\n");
