@@ -11,7 +11,7 @@
 - 番号を送るたびに音が鳴る(1 番がド，2 番がレ，…)．
 - モードの番号 n は，シフトレジスタの **LED n と n+1** が点く．
 - 値(速さなど)を選ぶ画面は **1 番(一番遅い値)から始まり**，n 番なら **LED1〜n** が点く棒グラフ．
-  何も回さずに決めると 1 番(FAST の ACCEL，CIRCUIT の LAPS など，始めの番号が決まっているものは例外)．
+  何も回さずに決めると 1 番(FAST・CIRCUIT の ACCEL など，始めの番号が決まっているものは例外)．
 - 1 つの画面で選べるのは 15 個まで(シフトレジスタの LED で出せる数)．
 - 確実に光るのは LED1〜7(U6 のはんだ不良．2026-11-22 の時点)．8 番以降は見えないことがあるので，1 番から逆に回して選ぶか，音を聞く．
 - UART をつないでいれば，番号・名前・選んだ値が出る．
@@ -37,7 +37,7 @@ MENU
 │   │   └─ 8 PLAN ──────── なし(経路の計算時間を測る．モーターは動かさない)
 │   ├─ 4 AUTO(自立賞) ─ なし → 手かざし1回で最後まで
 │   ├─ 5 FAST_TEST ──── SPEED → SMALL TURN → (1本ごとに ボタン → 手かざし)
-│   └─ 6 CIRCUIT ────── SUCTION → SPEED → ACCEL → LARGE90 → LAPS → ピピピ → WALL → 手かざし
+│   └─ 6 CIRCUIT ────── SUCTION → SPEED → ACCEL → DECEL → LARGE90 → ピピピ → WALL → 手かざし
 ├─ 2 TEST
 │   ├─  1 SENSOR ───────── なし
 │   ├─  2 SENSOR_LOG ───── なし
@@ -104,7 +104,7 @@ SLALOM_SWEEP のショートカットでも，最後の SUCTION は選ぶ．
 | 3 | TEST | TEST(1〜8．下の表) → それぞれの選ぶもの | 下の表 |
 | 4 | **AUTO**(自立賞) | なし(設定は `params.h` の `AUTONOMOUS_*`) | `search/search_NNNN`，`fast_NNNN`，`back_NNNN` |
 | 5 | FAST_TEST(今回の試験の枠) | SPEED → SMALL TURN．ほかは `params.h` の `FAST_TEST_*` | `search/fast_NNNN` |
-| 6 | CIRCUIT(支部サーキット) | SUCTION → SPEED → ACCEL → LARGE90 → LAPS(1，2，3，5．回さずに決めると 2) → ピピピ → WALL(1 OFF，2 ON) | `search/circuit_NNNN` |
+| 6 | CIRCUIT(支部サーキット) | SUCTION → SPEED → ACCEL → DECEL → LARGE90 → ピピピ → WALL(1 OFF，2 ON)．周回数は選ばず 2 周(`CIRCUIT_LAPS`)．SPEED・ACCEL・DECEL はサーキット用の表(下) | `search/circuit_NNNN` |
 
 - **SEARCH**: スタート区画に北向きに置く．終わったら同じ設定で次の手かざしを待つ．
   - MAP: 1 は空の地図から．2 は flash に残した地図(前の探索)から始める(なければ空の地図)．
@@ -117,7 +117,7 @@ SLALOM_SWEEP のショートカットでも，最後の SUCTION は選ぶ．
   - 壁の補正を 1 つでも ON にすると制御全部乗せの走りになり，選んだものだけを使う．
 - **FAST_TEST**: ゴールの真ん中で止まる(帰り道は走らない)．1 本ごとに手でスタートに置き，ボタン → (LED が全部点いている間に真上から撮る) → 手かざし．
   `FAST_TEST_REPEAT` 回 × (`FAST_TEST_LAT_IN_TURN_BOTH` なら LAT IN TURN の OFF・ON の 2 本)．吸引は `FAST_TEST_SUCTION`．
-- **CIRCUIT**: スタート区画 (0,0) に北向きに置き，迷路の外周を時計回りに「直進 → 大回り 90°」で周る．地図・経路計算・flash は使わない．
+- **CIRCUIT**: スタート区画 (0,0) に北向きに置き，迷路の外周を時計回りに「直進 → 大回り 90°」で周る．地図・経路計算・flash は使わない．2 周してスタートの区画の角を抜けたら，西の辺を北へ進んで (0,8) の中心で止まる(`CIRCUIT_STOP_CELL_Y`)．
 - **AUTO(自立賞)**: スタート区画に北向きに置いて手かざし1回で，機体に触らずに「探索 → 最短走行とスタートへの帰り道 を `AUTONOMOUS_FAST_COUNT` 回」走る．
   今の設定は，探索 600/500(往復，Dijkstra，加速度 2000)，最短 1200・加速度 2000・減速度 2000・小回り 600・SMALL を 4 本．
   最後の最短走行の後は，帰り道の代わりにゴールから全面探索をしてスタートへ戻り，地図を flash に残す(`AUTONOMOUS_FINAL_FULL_SEARCH`)．
@@ -204,14 +204,13 @@ SD のログは，PC に SD カードを挿して `tools/sd_import.py` で取り
 | SEARCH・SEARCH_SPIN の SPEED | 300，400，500，600，800，1000，1200，1500 | `SPEED_SELECT_SEARCH_V_MM_S` |
 | SEARCH・SEARCH_SPIN の SLALOM | 300，400，500，600，700 | `SPEED_SELECT_SEARCH_TURN_V_MM_S` |
 | SEARCH・FAST(吸引なし)・STRAIGHT 系・FAN_FF_RUN の ACCEL | 2000，3000，4000，5000，6000，8000，10000 | `SPEED_SELECT_ACCEL_MM_S2` |
-| FAST・FAST_SWEEP・FAST_TEST・CIRCUIT・DIAG の SPEED | 500，600，800，1000，1200，1400，1500，2000，2500，3000 | `SPEED_SELECT_FAST_V_MM_S` |
+| FAST・FAST_SWEEP・FAST_TEST・DIAG の SPEED | 500，600，800，1000，1200，1400，1500，2000，2500，3000 | `SPEED_SELECT_FAST_V_MM_S` |
 | FAST・FAST_SWEEP・FAST_TEST の SMALL TURN | 500，600，700，750 | `SPEED_SELECT_FAST_SMALL_V_MM_S` |
 | FAST・CIRCUIT の LARGE90 | 600，700，800，900，1000，1100，1200 | `SPEED_SELECT_FAST_LARGE90_V_MM_S` |
 | FAST の LARGE180 | 500，600，700，800，900 | `SPEED_SELECT_FAST_LARGE180_V_MM_S` |
 | STRAIGHT 系・FAN_FF_RUN の SPEED | 300，400，500，600，800，1000，1200，1400，1500，2000，2500，3000 | `SPEED_SELECT_STRAIGHT_V_MM_S` |
 | SLALOM 系の速さ(s90) | 300，400，500，600，700，750 | `SPEED_SELECT_SLALOM_TEST_V_MM_S` |
 | PIVOT の OMEGA | 180，360，540 | `SPEED_SELECT_PIVOT_OMEGA_DPS` |
-| CIRCUIT の LAPS | 1，2，3，5(回さずに決めると 2) | `CIRCUIT_LAPS_SELECT`，`CIRCUIT_LAPS_START` |
 | FAST_BANDS の BAND | 1〜6(下の表) | `FAST_BANDS` |
 
 ### 吸引あり(SUCTION ON)のときの表
@@ -223,6 +222,17 @@ SD のログは，PC に SD カードを挿して `tools/sd_import.py` で取り
 | SMALL TURN | 500，600，700，800，850，900，950 | `SPEED_SELECT_FAST_SUCTION_SMALL_V_MM_S` |
 | LARGE90 | 800，1000，1100，1200，1300，1400，1450 | `SPEED_SELECT_FAST_SUCTION_LARGE90_V_MM_S` |
 | LARGE180 | 600，700，800，900，1000，1100 | `SPEED_SELECT_FAST_SUCTION_LARGE180_V_MM_S` |
+
+### CIRCUIT の表(2026-12-20．3000 より上は実機で未確認)
+
+| 選ぶもの | 吸引なし | 吸引あり | params.h |
+|---|---|---|---|
+| SPEED | 500〜3000(FAST と同じ)，3500，4000 | 500〜3000(FAST の吸引ありと同じ)，3500，4000 | `CIRCUIT_V_MM_S`，`CIRCUIT_SUCTION_V_MM_S` |
+| ACCEL | 2000，3000，4000，5000，6000，8000，10000 | 8000，10000，12000，14000，15000 | `SPEED_SELECT_ACCEL_MM_S2`，`CIRCUIT_SUCTION_ACCEL_MM_S2` |
+| DECEL | 3000，4000，5000 | 5000，6000，7000，8000，9000 | `CIRCUIT_DECEL_MM_S2`，`CIRCUIT_SUCTION_DECEL_MM_S2` |
+
+ACCEL・DECEL は，SPEED に合う FAST の値(下の表．3000 より上は 3000 の値)以下で一番近いものから始まる．
+走る前に，最高速度の手前で加速しているときの FF の電圧の見積もりを UART に出す(電池 − 1V を超えると警告)．
 
 ### SPEED から決まる加速度・減速度(FAST の ACCEL の最初の値．FAST_SWEEP・FAST_TEST・DIAG はこの値で走る)
 

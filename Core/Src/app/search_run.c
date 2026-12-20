@@ -1874,15 +1874,22 @@ static RunCommand CircuitCmd(RunType type, uint8_t halves) {
     return c;
 }
 
-// 最後の周でスタートの線を越えた後、止まるまでの長さ[半区画]。大回りを抜けた速さから止まれる距離に
-// CIRCUIT_RUNOUT_MARGIN_MM を足し、半区画単位へ切り上げる(外周の 1 辺に収まる範囲)。
-// 止まる所を近くしておくと、ずれが溜まった状態で長く走らずに済む
+// 最後の周でスタートの線を越えた後、止まるまでの長さ[半区画]。最後の大回りは区画 (0,1) の中心で抜けるので、
+// そこから (0, CIRCUIT_STOP_CELL_Y) の中心までの 2 × (CIRCUIT_STOP_CELL_Y − 1) 半区画(2026-12-20、ユーザーの依頼で
+// 止まる区画を (0,8) に決めた。前は止まれる距離 + 余裕で決めていて、(0,3) あたりで止まっていた)。
+// 大回りを抜けた速さから止まれる距離に CIRCUIT_RUNOUT_MARGIN_MM を足した長さより短いときだけ、そちらへ延ばす
+_Static_assert(CIRCUIT_STOP_CELL_Y >= 2u && CIRCUIT_STOP_CELL_Y <= MAZE_SIZE - 2u, "CIRCUIT_STOP_CELL_Y out of range");
 static uint8_t CircuitRunoutHalves(void) {
+    uint32_t halves = 2u * (CIRCUIT_STOP_CELL_Y - 1u);
     float decel = FastDecel();
     float d = CIRCUIT_RUNOUT_MARGIN_MM;
     if (decel > 0.0f) d += s_fast_large90_v * s_fast_large90_v / (2.0f * decel);
-    uint32_t halves = (uint32_t)ceilf(d / HALF_SECTION_MM);
-    if (halves < 2u) halves = 2u;
+    uint32_t need = (uint32_t)ceilf(d / HALF_SECTION_MM);
+    if (need > halves) {
+        printf("CIRCUIT: (0,%u) is too near to stop, stop %u halves after the last corner\r\n",
+               (unsigned)CIRCUIT_STOP_CELL_Y, (unsigned)need);
+        halves = need;
+    }
     if (halves > CIRCUIT_RUNOUT_MAX_HALVES) halves = CIRCUIT_RUNOUT_MAX_HALVES;
     return (uint8_t)halves;
 }
@@ -1958,35 +1965,49 @@ static bool CircuitDrive(uint8_t laps, uint32_t *total_ms) {
 }
 
 void CircuitRun_Run(void) {
-    // 速さ・加速度・大回り 90° の速さは RUN の FAST と同じ表から選ぶ(吸引ありなら吸引ありの表)。
+    // 速さ・加速度・減速度はサーキット用の表から選ぶ(params.h の CIRCUIT_*。吸引ありなら吸引ありの表。2026-12-20)。
+    // 大回り 90° の速さは RUN の FAST と同じ表。
     // 小回り・180°・斜めは外周では使わないので選ばない(小回りの速さは旋回の形の計算にだけ入る)
+    static const float kCircuitSpeeds[] = CIRCUIT_V_MM_S;
+    static const float kCircuitSuctionSpeeds[] = CIRCUIT_SUCTION_V_MM_S;
+    static const float kCircuitSuctionAccels[] = CIRCUIT_SUCTION_ACCEL_MM_S2;
+    static const float kCircuitSuctionDecels[] = CIRCUIT_SUCTION_DECEL_MM_S2;
+    static const float kCircuitDecels[] = CIRCUIT_DECEL_MM_S2;
     static const float kSuctionChoice[] = { 1.0f, 2.0f };
     s_fast_suction = (ModeUI_SelectValue("SUCTION(1 OFF 2 ON)", "", kSuctionChoice, 2u, 1.0f) == 2.0f);
-    const float *speeds = s_fast_suction ? kFastSuctionSpeeds : kFastSpeeds;
-    uint8_t nv = s_fast_suction ? (uint8_t)(sizeof(kFastSuctionSpeeds) / sizeof(kFastSuctionSpeeds[0]))
-                                : (uint8_t)(sizeof(kFastSpeeds) / sizeof(kFastSpeeds[0]));
-    const float *accels = s_fast_suction ? kSuctionAccels : kAccels;
-    uint8_t na = s_fast_suction ? (uint8_t)(sizeof(kSuctionAccels) / sizeof(kSuctionAccels[0]))
+    const float *speeds = s_fast_suction ? kCircuitSuctionSpeeds : kCircuitSpeeds;
+    uint8_t nv = s_fast_suction ? (uint8_t)(sizeof(kCircuitSuctionSpeeds) / sizeof(kCircuitSuctionSpeeds[0]))
+                                : (uint8_t)(sizeof(kCircuitSpeeds) / sizeof(kCircuitSpeeds[0]));
+    const float *accels = s_fast_suction ? kCircuitSuctionAccels : kAccels;
+    uint8_t na = s_fast_suction ? (uint8_t)(sizeof(kCircuitSuctionAccels) / sizeof(kCircuitSuctionAccels[0]))
                                 : (uint8_t)(sizeof(kAccels) / sizeof(kAccels[0]));
+    const float *decels = s_fast_suction ? kCircuitSuctionDecels : kCircuitDecels;
+    uint8_t nd = s_fast_suction ? (uint8_t)(sizeof(kCircuitSuctionDecels) / sizeof(kCircuitSuctionDecels[0]))
+                                : (uint8_t)(sizeof(kCircuitDecels) / sizeof(kCircuitDecels[0]));
     const float *l90s = s_fast_suction ? kFastSuctionLarge90Speeds : kFastLarge90Speeds;
     uint8_t n90 = s_fast_suction ? (uint8_t)(sizeof(kFastSuctionLarge90Speeds) / sizeof(kFastSuctionLarge90Speeds[0]))
                                  : (uint8_t)(sizeof(kFastLarge90Speeds) / sizeof(kFastLarge90Speeds[0]));
 
     s_fast_v = ModeUI_SelectValue("SPEED", "mm/s", speeds, nv, FAST_V_MM_S);
+    // 加速度・減速度は、最高速度に合う値(FAST の表。3000 より上は 3000 の値)以下で一番近いものから始める
     SetFastAccelForSpeed();
+    s_fast_decel = 0.0f;
+    float decel_def = FastDecel(); // 加速度と FAST_DECEL_MAX_MM_S2(吸引ありなら FAST_SUCTION_DECEL_MAX_MM_S2)の小さい方
     uint8_t a_start = 0;
     for (uint8_t i = 0; i < na; i++) {
         if (accels[i] <= s_fast_accel) a_start = i; // 表の値以下で一番近いもの
     }
     s_fast_accel = ModeUI_SelectValueFrom("ACCEL", "mm/s2", accels, na, a_start, s_fast_accel);
-    s_fast_decel = 0.0f; // 加速度と FAST_DECEL_MAX_MM_S2(吸引ありなら FAST_SUCTION_DECEL_MAX_MM_S2)の小さい方
+    uint8_t d_start = 0;
+    for (uint8_t i = 0; i < nd; i++) {
+        if (decels[i] <= decel_def) d_start = i;
+    }
+    s_fast_decel = ModeUI_SelectValueFrom("DECEL", "mm/s2", decels, nd, d_start, decel_def); // 選んだ値をそのまま使う
     s_fast_large90_v = ModeUI_SelectValue("LARGE90", "mm/s", l90s, n90, FAST_LARGE90_V_MM_S);
     s_fast_small_v = FAST_SMALL_V_MM_S; // 外周では使わない(旋回の形の計算にだけ入る)
-    static const float kLaps[] = CIRCUIT_LAPS_SELECT;
-    uint8_t nlaps = (uint8_t)(sizeof(kLaps) / sizeof(kLaps[0]));
-    uint8_t laps = (uint8_t)ModeUI_SelectValueFrom("LAPS", "", kLaps, nlaps, CIRCUIT_LAPS_START, 2.0f);
-    if (laps < 1u) laps = 1u;
-    if (laps > CIRCUIT_LAPS_MAX) laps = CIRCUIT_LAPS_MAX;
+    // 周回数は選ばない(規定の 2 周だけ走る。2026-12-20、ユーザーの依頼)
+    uint8_t laps = CIRCUIT_LAPS;
+    _Static_assert(CIRCUIT_LAPS >= 1u && CIRCUIT_LAPS <= CIRCUIT_LAPS_MAX, "CIRCUIT_LAPS out of range");
     // 横壁追従(回さずに決めると使わない)。外周は両側に壁が途切れずに続くので、長い直進で効くはず
     // (壁切れ・前壁合わせは外周に壁の切れ目も曲がる前の前壁もないので選ばない)
     static const float kTwo[] = { 1.0f, 2.0f };
@@ -2006,6 +2027,16 @@ void CircuitRun_Run(void) {
            (double)((float)runout * HALF_SECTION_MM));
     printf("CIRCUIT: suction %s, corr wall %s\r\n", s_fast_suction ? "ON (fan 2.4 V)" : "OFF",
            (s_search_corr & CORR_WALL) ? "ON" : "OFF");
+    {
+        // 最高速度の手前で加速しているときの並進の FF の電圧の見積もり(A·v + V0 + B·a)。電池より高ければ PWM が頭打ちする
+        float v_m_s = s_fast_v * 0.001f;
+        float a_m_s2 = s_fast_accel * 0.001f;
+        float v_need = s_fast_suction ? (MODEL_A * v_m_s + MODEL_V0_SUCTION + MODEL_B_SUCTION * a_m_s2)
+                                      : (MODEL_A * v_m_s + MODEL_V0 + MODEL_B * a_m_s2);
+        float vbat = FailSafe_GetFilteredVoltage();
+        printf("CIRCUIT: FF voltage near v max while accelerating %.2f V (battery %.2f V)%s\r\n", (double)v_need,
+               (double)vbat, (v_need > vbat - 1.0f) ? "  ** may saturate: lower SPEED or ACCEL **" : "");
+    }
 
     if (FailSafe_IsTripped()) FailSafe_Halt(); // 起動時の低電圧など
 
