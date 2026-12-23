@@ -100,6 +100,9 @@ static MotionType s_profile_type = MOTION_STRAIGHT;
 static float s_profile_sign = 1.0f; // 直進: +1 前進 / -1 後退、超信地旋回: +1 反時計回り
 static volatile bool s_profile_active = false;
 static volatile bool s_motion_done = true;
+// 超信地旋回を「回れない」で打ち切った(PIVOT_STUCK_*)。ISR が立て、メインが App_ConsumePivotStuck で読んで下ろす
+static volatile bool s_pivot_stuck = false;
+static uint16_t s_pivot_stuck_ticks = 0u;
 
 // 超信地旋回の合わせ込み(台形が終わった後、ジャイロの角度が目標に合うまで)。
 // 間は s_motion_done を立てず、旋回の FB に角度の差の積分を足す。ISRが立てて下ろす(新しい指令でメインも下ろす)。
@@ -195,6 +198,7 @@ void App_StartStraightAD(float distance_mm, float v_max, float v_end, float acce
 }
 
 void App_StartPivot(float angle_deg, float omega_max_dps, float alpha_dps2) {
+    s_pivot_stuck = false;
     s_pending.type = MOTION_PIVOT;
     s_pending.distance = fabsf(angle_deg);
     s_pending.v_max = omega_max_dps;
@@ -448,6 +452,42 @@ static void UpdateProfile(void) {
 // 角度の差と角速度がどちらも小さくなるか、PIVOT_SETTLE_TIMEOUT_MS を過ぎたら、積分を捨てて終わりにする。
 // 角度の差が 0 を越えたら(行き過ぎたら)積分を捨てる(2026-11-04)。積分が残ったままだと反対側へ押し続け、
 // 摩擦で止まった所から戻るのに時間がかかって打ち切りになっていた(search_0014 で +1.4° → −1.2°)。
+// 超信地旋回で回れなくなったのを見つける(2026-12-20。params.h の PIVOT_STUCK_*)。台形の途中で、目標の角速度は
+// PIVOT_STUCK_MIN_REF_DPS 以上あるのにジャイロが PIVOT_STUCK_GYRO_DPS 未満の状態が PIVOT_STUCK_MS 続いたら打ち切る:
+// 目標の向きを今のジャイロの向きに合わせ(押し続けない)、止まって終わりにする。残りを回るかはメインが決める
+static void UpdatePivotStuck(void) {
+    if (s_profile_type != MOTION_PIVOT || !s_profile_active || !s_enabled) {
+        s_pivot_stuck_ticks = 0u;
+        return;
+    }
+    if (fabsf(s_target_omega_dps) < PIVOT_STUCK_MIN_REF_DPS || fabsf(s_gyro_z_dps) >= PIVOT_STUCK_GYRO_DPS) {
+        s_pivot_stuck_ticks = 0u;
+        return;
+    }
+    if (++s_pivot_stuck_ticks < PIVOT_STUCK_MS) return;
+    Logger_Event(LOG_EV_PIVOT_STUCK, s_angle_ref_deg, s_gyro_angle_deg, s_target_omega_dps, 0.0f, 0.0f);
+    s_pivot_stuck_ticks = 0u;
+    s_profile_active = false;
+    s_pivot_settling = false;
+    s_settle_integral = 0.0f;
+    s_target_omega_dps = 0.0f;
+    s_target_alpha_dps2 = 0.0f;
+    s_angle_ref_deg = s_gyro_angle_deg;
+    s_pivot_stuck = true;
+    s_motion_done = true;
+    Logger_Event(LOG_EV_MOTION_DONE, (float)MOTION_PIVOT, 0.0f, 0.0f, 0.0f, 0.0f);
+}
+
+bool App_ConsumePivotStuck(void) {
+    bool stuck = s_pivot_stuck;
+    s_pivot_stuck = false;
+    return stuck;
+}
+
+float App_GetAngleRef_deg(void) {
+    return s_angle_ref_deg;
+}
+
 static float UpdatePivotSettle(float angle_err_rad) {
     if (!s_pivot_settling) return 0.0f;
     s_settle_ticks++;
@@ -650,6 +690,7 @@ void App_ControlTick(void) {
     s_gyro_angle_deg += s_gyro_z_dps * CONTROL_DT_S;
 
     UpdateProfile();
+    UpdatePivotStuck();
     UpdateFrontAlign();
 
     bool control_active = s_enabled && !FailSafe_IsTripped();
@@ -820,7 +861,13 @@ void App_ControlTick(void) {
     // 並進の速度の FB を切っている間は 0(効かないうえ、車輪の目標に入るとフェイルセーフの速度偏差を
     // 上限 200mm/s ぶん大きく見せる。ffrun_0001・0002 はこれで止まった。2026-12-12)
     // 止めている間(App_SetPositionFreeze。最短走行のゴールの 180°)も 0。目標の位置は残すので、止めをやめると前の続きから直す
-    if (POSITION_CONTROL_ENABLE && s_position_hold && control_active && s_vs_fb_on && !s_position_freeze) {
+    // 超信地旋回の間(台形と、その後の合わせ込み)も 0(2026-12-20。fix/pivot-position-corr の d215459 を、合わせ込みの間まで
+    // 広げて取り込んだ)。回るにつれて横のずれが前後のずれに変わり、前後のずれは車輪を同じ向きに回すしかないので、
+    // 回っている間に足すと向きではなく位置が動く。search_0154(大会)では袋小路で横 −19mm のまま回り、pos_corr が
+    // +148mm/s まで増えて前の壁へ押し付け、20° で引っかかって止まった(合わせ込みの間も押し続けた)。
+    // 前後のずれ自体は消さないので、旋回の後の直進で直る
+    bool pivoting = (s_profile_type == MOTION_PIVOT) && (s_profile_active || s_pivot_settling);
+    if (POSITION_CONTROL_ENABLE && s_position_hold && control_active && s_vs_fb_on && !s_position_freeze && !pivoting) {
         pos_corr = POSITION_KP * s_along_err_mm;
         if (pos_corr > POSITION_CORR_LIMIT_MM_S) pos_corr = POSITION_CORR_LIMIT_MM_S;
         if (pos_corr < -POSITION_CORR_LIMIT_MM_S) pos_corr = -POSITION_CORR_LIMIT_MM_S;

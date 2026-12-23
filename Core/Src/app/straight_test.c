@@ -48,7 +48,10 @@ static uint32_t LogMs(void) {
 // 1: 壁センサーの値を記録する(壁のある通路を走らせて、境界での値や区画の中での変わり方を見る)。
 //    列の上限があるので、FF・I 項・車輪の目標の代わりに壁センサーの4列を入れる。ファイル名は wall_run。
 // 0: 制御の調整用(FF・I 項・車輪の目標を記録する)。ファイル名は trapezoid。
-#define STRAIGHT_TEST_LOG_WALL 0
+// 2026-12-20: 1 にした(ユーザーの依頼)。横壁追従の基準 WALL_REF_L/R を、走っている間の L・R で測り直すため
+// (止めて測った今の基準は、走っている間の読みと L で +30、R で −65 ずれていた。development_log.md の 12-20)。
+// このモードは横壁追従を使わず、横のずれの FB(推定の位置)だけで置いた線をまっすぐ走るので、置いた所の L・R がそのまま読める
+#define STRAIGHT_TEST_LOG_WALL 1
 
 static void SetupLogger(void) {
     const ControlDebug *d = App_GetControlDebug();
@@ -70,6 +73,7 @@ static void SetupLogger(void) {
     Logger_AddField("ad_fl", &d->ad_fl);
     Logger_AddField("ad_fr", &d->ad_fr);
     Logger_AddField("ad_r", &d->ad_r);
+    Logger_AddField("lat_err", &d->lat_err_mm); // 横のずれ(推定。置いた線からどれだけ離れたか)
     Logger_AddField("vbat", &d->vbat);
 #else
     Logger_SetFileName("trapezoid");

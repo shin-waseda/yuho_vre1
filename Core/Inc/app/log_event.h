@@ -99,6 +99,10 @@ typedef enum {
     // ---- サーキット(RUN の CIRCUIT。支部サーキット。2026-12-20)----
     LOG_EV_CIRCUIT = 76,      // a:laps b:right c:side_cells d:est_s e:runout
     LOG_EV_CIRCUIT_LAP = 77,  // a:lap b:lap_ms c:total_ms d:ok
+    // ---- 超信地旋回で回れなくなった(2026-12-20)----
+    LOG_EV_PIVOT_STUCK = 78,  // a:angle_ref b:angle c:omega_ref d:retry
+    // ---- 探索の次の1手の先読み(2026-12-23)----
+    LOG_EV_LOOKAHEAD = 79,    // a:taken b:ready c:likely d:compute_ms
 } LogEventCode;
 
 // LOG_EV_FAN_ACCEL: FAN_ACCEL の 1 本の走り出し(並進を FF だけにした瞬間)。accel・decel は加速度・減速度[mm/s²]、v_max[mm/s]、
@@ -173,6 +177,11 @@ typedef enum {
 // LOG_EV_FRONT_ALIGN: 前の壁で合わせた結果。ok は 1 合った / 0 打ち切った、err_mm は終わった時の前後のずれ(+ 壁に近い)、
 //   err_deg は向きのずれ(+ 左を向いている)、ms はかかった時間、moved_mm は合わせる間に目標の距離が動いた量(+ 前へ)。
 //   この後に MOTION_DONE が入る。
+// LOG_EV_LOOKAHEAD: 探索の1歩ごと(STEP の後)。taken は先読みの結果を使ったか(1)、ふつうに Step したか(0)、
+//   ready はその区画で求め終えていた壁の組み合わせの数(0〜8)、likely は地図と同じ組み合わせの数(2^分かっていない壁の数)、
+//   compute_ms はその区画の先読みに使った時間の合計[ms]。
+// LOG_EV_PIVOT_STUCK: 超信地旋回で回れなくなって打ち切った(retry 0、control_loop)、下がって回り直す所(retry 1、search_run の Pivot。
+//   このときの omega_ref の欄は回り直す角度[deg])。angle_ref は目標の向き、angle はジャイロの向き[deg]。
 // LOG_EV_PIVOT_SETTLE: 超信地旋回の台形が終わった後の合わせ込みの結果。ok は 1 合った / 0 打ち切った、
 //   err_deg は終わった時の角度の差(目標 − ジャイロ)、ms は台形が終わってからの時間。この後に MOTION_DONE が入る。
 // LOG_EV_RUN_TYPE の kind: 0 探索の曲がり方(0 PIVOT, 1 SMALL), 1 最短走行(0 PIVOT, 1 SMALL, 2 LARGE, 3 DIAG, 4 斜めの旋回の試験, 5 サーキット)。

@@ -47,6 +47,12 @@ void App_StartSlalom(float angle_deg, float omega_max_dps, float alpha_dps2);
 
 bool App_IsMotionDone(void);
 
+// 超信地旋回を「回れない」で打ち切ったか(PIVOT_STUCK_*。2026-12-20)。読むと下ろす。打ち切ったときは
+// 目標の向きを今のジャイロの向きに合わせて止まり、App_IsMotionDone() が true になる
+bool App_ConsumePivotStuck(void);
+// 目標の向き[deg](走りの始めを 0 とした累積。超信地旋回・スラロームで動く)
+float App_GetAngleRef_deg(void);
+
 // 目標の距離[mm](制御を有効にした時点を0とし、目標の並進速度を毎tick積分した値)。
 // 超信地旋回の間は変わらない。探索で区画の境界・真ん中に着いたかを見るのに使う。
 float App_GetTargetDistance(void);

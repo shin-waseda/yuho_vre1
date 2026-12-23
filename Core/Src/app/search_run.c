@@ -15,6 +15,7 @@
 #include "interface/fan.h"
 #include "logic/wall_sense.h"
 #include "logic/maze/search_planner.h"
+#include "logic/maze/search_lookahead.h"
 #include "logic/maze/maze_print.h"
 #include "logic/maze/run_path.h"
 #include "logic/control/slalom.h"
@@ -56,6 +57,14 @@ static uint16_t s_event_count = 0;
 
 static WallMap s_map;
 static SearchPlanner s_planner;
+// 探索の次の1手の先読み(logic/maze/search_lookahead。2026-12-23、ユーザーの依頼)。次の区画で読む壁の 8 通りについて、
+// 区画を走っている間に SearchPlanner_Step を写しの上で済ませておき、壁を読んだら写し戻すだけにする。
+// 写しの置き場所(SearchPlanner + WallMap が 9 個、約 29KB)は、空いている CCM に置く(RAM は残りが少ない)。
+// CCM は起動時に 0 にしないが、使う前に必ず書くので困らない
+static SearchLookaheadSlot s_la_slots[SEARCH_LOOKAHEAD_COMBOS] __attribute__((section(".ccmram")));
+static SearchLookaheadSlot s_la_base __attribute__((section(".ccmram")));
+static SearchLookahead s_la;
+static uint32_t s_la_compute_ms = 0u; // その区画の先読みに使った時間[ms](LOG_EV_LOOKAHEAD に残す)
 
 static bool s_log_file = false;   // ログのファイルを開けたか
 static bool s_log_failed = false; // 探索の途中でログの保存に失敗したか
@@ -236,11 +245,30 @@ static void CheckFailSafe(void) {
 static uint32_t s_step_timeout_ms = SEARCH_STEP_TIMEOUT_MS;
 
 // 目標の距離が target_mm に届くまで待つ(区画の境界で壁を読むため、遅れないよう Timer_DelayMs で待たない)。
+// 目標の距離が target_mm に届くまでの見込み時間[ms](今の目標の速さで。遅いときは 50mm/s とみる)
+static float MsUntil(float target_mm) {
+    float rest = target_mm - App_GetTargetDistance();
+    if (rest <= 0.0f) return 0.0f;
+    float v = fabsf(App_GetControlDebug()->target_mm_s);
+    if (v < 50.0f) v = 50.0f;
+    return rest / v * 1000.0f;
+}
+
+// 時間に余裕があれば、探索の先読みを 1 つ進める(SearchPlanner_Step 1回ぶん。全面探索で最長 十数 ms かかる)。
+// ahead_ms: 次に待っている所(壁を読む所など)までの見込み時間。SEARCH_LOOKAHEAD_GUARD_MS より短ければ進めない
+// (計算の間はメインが止まるので、壁を読むのや次の指令を出すのが遅れないように)
+static void LookaheadPoll(float ahead_ms) {
+    if (!SEARCH_LOOKAHEAD_ENABLE || ahead_ms < (float)SEARCH_LOOKAHEAD_GUARD_MS) return;
+    uint32_t t0 = Timer_GetMs();
+    if (SearchLookahead_ComputeOne(&s_la)) s_la_compute_ms += Timer_GetMs() - t0;
+}
+
 static bool WaitTargetDistance(float target_mm) {
     uint32_t t0 = Timer_GetMs();
     while (App_GetTargetDistance() < target_mm) {
         CheckFailSafe();
         PollLog();
+        LookaheadPoll(MsUntil(target_mm));
         if (Timer_GetMs() - t0 > SEARCH_STEP_TIMEOUT_MS) return false;
     }
     return true;
@@ -262,6 +290,7 @@ static void DelayWatching(uint32_t ms) {
     while (Timer_GetMs() - t0 < ms) {
         CheckFailSafe();
         PollLog();
+        if (App_IsMotionDone()) LookaheadPoll(1.0e6f); // 止まって待っている間は先読みを進めてよい
         Timer_DelayMs(1);
     }
 }
@@ -330,10 +359,26 @@ static bool StopAtCenter(DrivePos *dp) {
     return true;
 }
 
+// 回れなくなって打ち切られたら(App_ConsumePivotStuck。params.h の PIVOT_STUCK_*)、PIVOT_STUCK_BACK_MM 下がってから
+// 残りを 1 回だけ回り直す(2026-12-20、ユーザーの決定「下がってやり直す」)。終わりの目標の向きは最初に決めた所
+// (回り始めの目標の向き + angle_deg)なので、回り直した後の向きの基準はずれない。2 回目も回れなければ false。
+// 下がった分の目標の距離(PIVOT_STUCK_BACK_MM)は戻さない(この後の前壁合わせや直進の補正で直す)
 static bool Pivot(float angle_deg) {
     DelayWatching(SEARCH_TURN_WAIT_MS);
+    float final_ref = App_GetAngleRef_deg() + angle_deg;
     App_StartPivot(angle_deg, SEARCH_TURN_OMEGA_DPS, SEARCH_TURN_ALPHA_DPS2);
     if (!WaitMotionDone()) return false;
+    if (App_ConsumePivotStuck()) {
+        printf("pivot stuck: back %.0f mm and retry\r\n", PIVOT_STUCK_BACK_MM);
+        App_StartStraight(-PIVOT_STUCK_BACK_MM, PIVOT_STUCK_BACK_V, 0.0f, SEARCH_ACCEL_MM_S2);
+        if (!WaitMotionDone()) return false;
+        DelayWatching(SEARCH_TURN_WAIT_MS);
+        float rest = final_ref - App_GetAngleRef_deg();
+        Ev(LOG_EV_PIVOT_STUCK, App_GetAngleRef_deg(), App_GetGyroAngle_deg(), rest, 1.0f, 0.0f);
+        App_StartPivot(rest, SEARCH_TURN_OMEGA_DPS, SEARCH_TURN_ALPHA_DPS2);
+        if (!WaitMotionDone()) return false;
+        if (App_ConsumePivotStuck()) return false; // 2 回目も回れない
+    }
     DelayWatching(SEARCH_TURN_WAIT_MS);
     return true;
 }
@@ -515,6 +560,7 @@ static bool WaitTargetDistanceEdge(float *target, EdgeCorr *ec, float before, fl
     while (App_GetTargetDistance() < *target - before) {
         CheckFailSafe();
         PollLog();
+        LookaheadPoll(MsUntil(*target - before));
         float c;
         if (EdgeCorr_Check(ec, &c)) {
             *target += c;
@@ -849,13 +895,25 @@ static bool RunSearch(SearchAlgo algo, const MazePos *goals, uint8_t goal_count)
 // dp_start: 今いる所(制御を有効にした後)、obs / sv: 今いる区画の壁(プランナーに最初に渡す)。
 static bool SearchLoop(const DrivePos *dp_start, WallObservation obs, WallSensorValues sv) {
     DrivePos dp = *dp_start;
+    SearchLookahead_Init(&s_la, s_la_slots, &s_la_base);
     while (1) {
         MazePos pos = s_planner.pos;
         Direction heading = s_planner.heading;
         uint32_t t0 = Timer_GetMs();
         SearchPhase phase_before = s_planner.phase;
-        Action act = SearchPlanner_Step(&s_planner, obs);
+        // 先読みしてあれば写し戻すだけ(Step と同じ結果)。無ければ(求め終えていない・プランナーが動かされた)ふつうに Step
+        Action act;
+        uint8_t la_ready = (uint8_t)__builtin_popcount(s_la.ready_mask);
+        uint8_t la_likely = s_la.likely_count;
+        bool la_taken = SEARCH_LOOKAHEAD_ENABLE && SearchLookahead_Take(&s_la, &s_planner, obs, &act);
+        if (!la_taken) act = SearchPlanner_Step(&s_planner, obs);
         Record(pos, heading, obs, sv, act, Timer_GetMs() - t0);
+        if (SEARCH_LOOKAHEAD_ENABLE) {
+            Ev(LOG_EV_LOOKAHEAD, la_taken ? 1.0f : 0.0f, (float)la_ready, (float)la_likely, (float)s_la_compute_ms, 0.0f);
+        }
+        // 次の区画の先読みを始める(プランナーは次に壁を読む区画・向きになっている)。進めるのは待っている間(LookaheadPoll)
+        SearchLookahead_Begin(&s_la, &s_planner);
+        s_la_compute_ms = 0u;
         if (s_planner.phase != phase_before) Ev(LOG_EV_PHASE, (float)s_planner.phase, 0.0f, 0.0f, 0.0f, 0.0f);
 
         // 走ったままゴールに入った(ゴールを回る・全面探索): 最初のゴールの区画の真ん中で止まって地図を残し、
